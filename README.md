@@ -1,0 +1,62 @@
+# lonjon-warcraft
+
+Addon de confort personnel pour **WoW Forever** (interface 16001), en français. Une collection de petits modules indépendants, tous au même style : fond sombre, filet cyan, police Oxanium.
+
+Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » de la minicarte. Chaque module se coupe séparément.
+
+## Installation
+
+1. Télécharger le dépôt.
+2. Le placer dans `World of Warcraft\_forever_\Interface\AddOns\` sous le nom de dossier **`LJ-MDR`** : le fichier `LJ-MDR.toc` doit porter le nom du dossier, sinon le jeu ne charge pas l'addon.
+3. Dans le jeu, `/reload`.
+
+## Modules
+
+**Affichages**
+- **Stats en combat** : les variations de tes statistiques, à l'écran.
+- **Absorption** : une pile de segments pour l'absorption totale.
+- **Barre de mana** : mana, régénération et règle des cinq secondes.
+- **Minuteur de fabrication** : le temps restant d'une série de fabrications.
+- **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
+
+**Alertes**
+- **Réparation** : rappel en ville quand l'équipement est usé.
+- **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
+- **Buffs reçus** : un son et une carte quand un buff arrive.
+
+**Métiers**
+- **Coûts de fabrication** : le coût complet à côté de chaque recette, coloré selon la rentabilité.
+- **Caisses détournées** : le coût de la faveur marchande, caisse par caisse.
+- **Rouleaux d'étoffe** : rouleau acheté ou étoffes à tisser.
+- **Fenêtre de métier** : la fenêtre du jeu rhabillée, avec la chance de monter en compétence.
+
+**Interface** (les fenêtres du jeu rhabillées, pas remplacées)
+- Cadres du joueur, de la cible, du focus et de la cible de la cible.
+- Micro-menu, barre des sacs, compteur de dégâts.
+
+**Découverte**
+- **Livres de bibliothèque** : où ils sont, lesquels te manquent, à qui les rendre.
+- **Sac de couchage** : la chaîne cachée en sept étapes.
+- **Entraînement** : les sorts de ta classe, quand les apprendre et pour combien.
+
+## Commandes
+
+`/ljw` ouvre la fenêtre de réglages. `/ljw aide` liste toutes les commandes : chaque réglage de la fenêtre a aussi la sienne.
+
+## Addons facultatifs
+
+- **Auctionator** : fournit les prix de l'hôtel des ventes aux modules de métiers. Sans lui, seuls les prix des marchands sont connus.
+- **WeakAuras_SharedMedia** : fournit les sons des alertes, joués depuis son dossier. Sans lui, les alertes sont muettes ou utilisent un son du jeu.
+
+## État du projet
+
+Addon personnel, écrit pour un seul joueur et testé sur son seul client. Il n'y a pas de tests automatiques ; certaines parties n'ont été vérifiées que par relecture. À utiliser en connaissance de cause.
+
+## Licences et origine des données
+
+- **Code** : licence MIT, voir [LICENSE](LICENSE).
+- **Polices** : Oxanium, sous licence SIL Open Font License, voir [Fonts/OFL.txt](Fonts/OFL.txt).
+- **Données du jeu** (dossier `Data` et quelques tables dans le code) : seuils de recettes, longueurs des trajets de vol, prix des marchands, livres de bibliothèque, étapes du sac de couchage et sorts de classe. Elles ont été reprises de l'addon [NaowhForever](https://github.com/naowh-gaming/NaowhForever), qui les tient lui-même du jeu et, pour les prix des sorts, de What's Training (licence MIT, Sveng). Les noms français ont été vérifiés sur Wowhead. Ces données décrivent le jeu ; la licence MIT ci-dessus ne porte que sur le code de ce dépôt.
+- Plusieurs modules reprennent des idées de NaowhForever (minuteur de vol, planificateur d'entraînement, livres, sac de couchage) et de PriestShieldVisual (pile d'absorption). Le code a été réécrit.
+
+World of Warcraft est une marque de Blizzard Entertainment. Ce projet n'est affilié ni à Blizzard ni aux auteurs des addons cités.
