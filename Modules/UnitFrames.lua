@@ -1,16 +1,22 @@
 -- UnitFrames.lua : les cadres du joueur, de la cible, du familier et du focus, à notre style.
 --
 -- Comme pour la fenêtre de métier (Modules/Skins.lua), ce sont les cadres du jeu que l'on rhabille : ils
--- gardent leur clic, leur menu, leurs auras et leur place réglée dans le mode édition. Rendu « A, portrait
--- gardé » de la maquette choisie par LJ le 2026-11-29, vie à la couleur de la classe ou de l'hostilité.
+-- gardent leur clic, leur menu, leurs auras et leur place réglée dans le mode édition.
+--
+-- Rendu « compact » choisi par LJ le 2026-11-29 : plus de portrait, une barre de vie à la couleur de la
+-- classe ou de l'hostilité qui porte le nom d'un côté et « valeur | pour cent » de l'autre, et la
+-- ressource en filet dessous. La cible, le focus et leurs cibles sont en miroir du joueur : nom à droite,
+-- montants à gauche.
 --
 -- Méthode : les décors du jeu sont rendus transparents (le jeu change ses images, pas leur transparence),
--- nos aplats et filets sont posés en textures. On ne touche qu'à des régions (textures, textes), jamais
--- à la taille ni à la place d'un cadre : rien ici n'est interdit en combat.
+-- nos aplats et filets sont posés en textures. Les barres de vie et de ressource du jeu sont rendues
+-- transparentes elles aussi, sans être déplacées : le jeu les remet à sa taille quand la cible change et
+-- interdit d'y toucher en combat.
 --
--- Barres : notre texture unie est accrochée au rectangle de l'image de remplissage du jeu, elle-même
--- rendue transparente. C'est donc toujours le jeu qui dimensionne la barre, et l'on n'a aucune valeur à
--- lire (la vie et le mana sont masqués sur ce client).
+-- Barres : ce sont les nôtres, deux par cadre, invisibles. On leur passe la vie et la ressource de
+-- l'unité sans pouvoir les lire (elles sont masquées sur ce client) ; le jeu dimensionne leur
+-- remplissage, et notre aplat de couleur est accroché à ce rectangle. L'aplat est posé sur le cadre qui
+-- porte le nom, en arrière-plan : le nom se lit ainsi par-dessus. Rien ici n'est interdit en combat.
 --
 -- Structure relevée le 2026-11-29 (/ljw releve playerframe,targetframe,petframe,focusframe,...).
 -- Chaque étape est tentée à part et notée : /ljw cadres dit lesquelles ont échoué.
@@ -20,7 +26,7 @@ local _, ns = ...
 local Style = ns.Style
 
 local M = ns:NewModule("UnitFrames", {
-    statusText = true, -- montants de vie et de ressource toujours affichés (réglage « texte d'état » du jeu)
+    statusText = true, -- valeur et pour cent de vie toujours affichés (réglage « texte d'état » du jeu)
 })
 
 local PANEL, NEUTRAL, CYAN, ROSE = Style.PANEL, Style.NEUTRAL, Style.GOOD, Style.BAD
@@ -28,16 +34,22 @@ local GREY = { 0.56, 0.6, 0.63 }
 local GREEN, YELLOW, RED = { 0.25, 0.78, 0.38 }, { 0.9, 0.76, 0.2 }, { 0.86, 0.26, 0.24 }
 local MANA = { 0.08, 0.24, 0.66 }  -- le bleu profond du module Mana
 local PANEL_ALPHA, BACK_ALPHA = 0.82, 0.08
-local LINE_ALPHA, HOT_ALPHA, PORTRAIT_LINE = 0.3, 0.9, 0.25
-local PAD = 5                      -- marge du fond autour des pièces
--- Nom : police, taille minimale (elle rétrécit jusque-là pour qu'il tienne en entier, puis il est coupé),
--- écart entre le haut de la barre de vie et le bas du nom. Grands cadres (joueur, cible, focus) puis petits.
-local BIG_NAME = { size = 12, min = 9, gap = 3, bold = true }
-local SMALL_NAME = { size = 10, min = 8, gap = 2, bold = false }
-local PORTRAIT_GAP = 5             -- entre le portrait et les barres
-local TAG_GAP = 6                  -- entre le nom et « élite »
-local BEAT = 0.5
-local TAGS = { elite = "élite", rareelite = "rare élite", rare = "rare", worldboss = "boss" }
+local LINE_ALPHA, HOT_ALPHA = 0.3, 0.9
+local PAD = 2                      -- marge du fond autour des barres
+local INSET = 5                    -- entre le bord de la barre et les textes
+local SEP_GAP = 3                  -- de part et d'autre du trait entre la valeur et le pour cent
+local MIDDLE = 8                   -- vide gardé entre le nom et les montants
+local ROOM_STEP = 8                -- la place des montants est arrondie, pour ne pas recaler le nom à chaque coup
+-- Gabarits : hauteur de la barre de vie et du filet de ressource, polices, place gardée aux montants quand
+-- le jeu ne laisse pas mesurer leur texte. Grands cadres (joueur, cible, focus) puis petits.
+-- Barres un peu plus épaisses qu'au premier jet (demande de LJ, 2026-11-29).
+-- `width` : largeur imposée aux grands cadres, pour qu'ils soient tous pareils.
+local BIG = { health = 26, power = 4, name = 12, min = 9, value = 11, level = 10, room = 80, width = 188 }
+local SMALL = { health = 18, power = 3, name = 10, min = 8, value = 9, level = 9, room = 56 }
+local CORNER = 3                   -- du coin du cadre au niveau, posé à cheval sur le bord du haut
+local BEAT = 0.5                   -- reprise des pièces que le jeu peut reposer
+local PULSE = 0.05                 -- vie et ressource passées à nos barres
+local TAGS = { elite = "+", rareelite = "r+", rare = "r", worldboss = "boss" } -- collé au niveau : « 25+ »
 local SIDES = { { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
     { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }
 
@@ -47,22 +59,61 @@ local records = {} -- un par cadre rhabillé
 
 local journal, journalOrder = {}, {} -- [étape] = true, ou le message d'erreur
 
+local reported = {} -- [étape] = dernière erreur déjà dite dans le chat
+
+-- Une étape qui échoue n'arrête pas les autres. Son erreur est dite une fois dans le chat, et gardée
+-- dans les réglages (relus après un /reload).
 local function Step(name, action, ...)
     local ok, problem = pcall(action, ...)
     if journal[name] == nil then journalOrder[#journalOrder + 1] = name end
     journal[name] = ok or tostring(problem)
+    if ok then return end
+    problem = tostring(problem)
+    if reported[name] == problem then return end
+    reported[name] = problem
+    ns.Print(("cadres, étape « %s » en échec : %s"):format(name, problem))
+    local db = M.db
+    if db then
+        db.failures = db.failures or {}
+        db.failures[name] = problem
+    end
 end
 
 local function Secret(value)
     return issecretvalue ~= nil and issecretvalue(value)
 end
 
--- Les arguments non nuls, dans l'ordre : une pièce absente ne troue pas la liste.
+-- Vrai si la région est montrée ; vrai aussi quand le jeu ne le dit pas.
+local function Shown(region)
+    local shown = region:IsShown()
+    if Secret(shown) then return true end
+    return shown and true or false
+end
+
+-- Vrai si `value` n'est pas lisible ou s'écarte de `wanted`.
+local function Differs(value, wanted)
+    return type(value) ~= "number" or Secret(value) or math.abs(value - wanted) > 0.5
+end
+
+-- Les quatre bords d'une région (gauche, droite, haut, bas), ou rien si le jeu ne les donne pas.
+local function Rect(region)
+    if not region then return nil end
+    local left, right, top, bottom = region:GetLeft(), region:GetRight(), region:GetTop(), region:GetBottom()
+    if not (left and right and top and bottom) then return nil end
+    if Secret(left) or Secret(right) or Secret(top) or Secret(bottom) then return nil end
+    return left, right, top, bottom
+end
+
+-- Les arguments non nuls, dans l'ordre et sans doublon : une pièce absente ne troue pas la liste, et un
+-- texte que le jeu range sous deux noms n'y est qu'une fois.
 local function List(...)
-    local list = {}
+    local list, seen = {}, {}
     for index = 1, select("#", ...) do
         local value = select(index, ...)
-        if value then list[#list + 1] = value end
+        if value and not seen[value] then
+            seen[value] = true
+            list[#list + 1] = value
+        end
     end
     return list
 end
@@ -71,6 +122,14 @@ local function Font(text, bold, size, color, flags)
     if not text then return end
     text:SetFont(bold and Style.BOLD or Style.REGULAR, size, flags or "")
     if color then text:SetTextColor(color[1], color[2], color[3]) end
+end
+
+-- Largeur du texte affiché, ou nil si le jeu ne la donne pas (texte masqué).
+local function Width(text)
+    if not text then return nil end
+    local ok, width = pcall(text.GetStringWidth, text)
+    if ok and type(width) == "number" and not Secret(width) then return width end
+    return nil
 end
 
 -- Un filet d'un pixel autour de `target`, en textures de `owner`.
@@ -99,11 +158,15 @@ local function Paint(texture, r, g, b)
 end
 
 -- Accroche une région du jeu là où on la veut, seulement si elle n'y est pas déjà.
+-- Le jeu masque l'accroche d'un texte dont la place dépend d'une valeur masquée (les montants de vie du
+-- joueur, relevé en jeu le 2026-11-29) : on ne peut alors pas la comparer, et on la repose à chaque fois.
 local function Pin(region, point, relative, relativePoint, x, y)
     if not (region and relative) then return end
-    if region:GetNumPoints() == 1 then
+    local count = region:GetNumPoints()
+    if not Secret(count) and count == 1 then
         local at, to, toPoint, atX, atY = region:GetPoint(1)
-        if at == point and to == relative and toPoint == relativePoint
+        local hidden = Secret(at) or Secret(to) or Secret(toPoint) or Secret(atX) or Secret(atY)
+        if not hidden and at == point and to == relative and toPoint == relativePoint
             and math.abs((atX or 0) - x) < 0.5 and math.abs((atY or 0) - y) < 0.5 then
             return
         end
@@ -150,10 +213,30 @@ end
 
 -- Pièces de chaque cadre ----------------------------------------------------------------------
 
+-- Les textes d'une barre. En mode « les deux », le jeu écrit le pour cent dans LeftText et la valeur dans
+-- RightText ; dans les autres modes, tout va dans le texte du milieu. `holder` porte les textes, `bar`
+-- est la barre elle-même (ce sont deux cadres distincts sur les grands cadres).
 local function BarTexts(holder, bar)
-    return List(holder.HealthBarText, holder.ManaBarText, holder.TextString, holder.LeftText, holder.RightText,
-        holder.DeadText, holder.UnconsciousText, bar ~= holder and bar.DeadText or nil,
-        bar ~= holder and bar.UnconsciousText or nil)
+    local other = bar ~= holder and bar or {}
+    return {
+        value = holder.RightText, percent = holder.LeftText,
+        solo = List(holder.HealthBarText, holder.ManaBarText, holder.TextString, holder.DeadText, holder.UnconsciousText,
+            other.TextString, other.DeadText, other.UnconsciousText),
+    }
+end
+
+local function AllTexts(texts)
+    local all = List(texts.value, texts.percent)
+    for _, text in ipairs(texts.solo) do all[#all + 1] = text end
+    return all
+end
+
+-- Ajoute à `list` ce qui ne se voit plus : le portrait, la barre de ressource du jeu tout entière (avec
+-- ses textes et ses éclats) et, quand ses textes ne sont pas posés sur elle, sa barre de vie tout entière
+-- (remplissage, soins prévus, perte animée). Ce sont nos barres qui s'affichent à leur place.
+local function Hidden(list, portrait, power, health)
+    for _, region in ipairs(List(portrait, power, health)) do list[#list + 1] = region end
+    return list
 end
 
 local function PlayerParts()
@@ -162,65 +245,106 @@ local function PlayerParts()
     local content = frame.PlayerFrameContent
     local main, contextual = content.PlayerFrameContentMain, content.PlayerFrameContentContextual
     local health, power = main.HealthBarsContainer, main.ManaBarArea and main.ManaBarArea.ManaBar
+    contextual = contextual or {}
     return {
-        unit = "player", frame = frame, origin = container, big = true, fit = true,
-        portrait = container.PlayerPortrait, mask = container.PlayerPortraitMask,
-        hide = List(container.FrameTexture, container.VehicleFrameTexture, container.AlternatePowerFrameTexture,
-            container.FrameFlash, main.StatusTexture, main.LevelBackgroundCircle,
-            contextual and contextual.PlayerPortraitCornerIcon),
+        unit = "player", frame = frame, origin = container, big = true,
+        portrait = container.PlayerPortrait,
+        -- Sans portrait, ce qui s'y posait n'a plus sa place : dégâts reçus, épées du combat (le filet du
+        -- cadre passe déjà au rose), « zzz » du repos, cercle du niveau.
+        hide = Hidden(List(container.FrameTexture, container.VehicleFrameTexture, container.AlternatePowerFrameTexture,
+            container.FrameFlash, main.StatusTexture, main.LevelBackgroundCircle, main.HitIndicator,
+            contextual.PlayerPortraitCornerIcon, contextual.AttackIcon, contextual.PlayerRestLoop),
+            container.PlayerPortrait, power, health.HealthBar),
         name = PlayerName, level = PlayerLevelText, labels = main,
-        badges = List(main.PvpBackgroundIcon, contextual and contextual.PVPIcon), badgeCorner = "TOPLEFT",
+        badges = List(main.PvpBackgroundIcon, contextual.PVPIcon),
         health = health.HealthBar, healthTexts = BarTexts(health, health.HealthBar),
-        power = power, powerTexts = power and BarTexts(power, power) or {},
+        power = power,
     }
 end
 
--- La cible et le focus ont le même gabarit.
+-- La cible et le focus ont le même gabarit, en miroir du joueur.
 local function TargetParts(frame, unit)
     local container = frame.TargetFrameContainer
     local main = frame.TargetFrameContent.TargetFrameContentMain
-    local contextual = frame.TargetFrameContent.TargetFrameContentContextual
+    local contextual = frame.TargetFrameContent.TargetFrameContentContextual or {}
     local health, power = main.HealthBarsContainer, main.ManaBar
     return {
-        unit = unit, frame = frame, origin = container, big = true, tagged = true, fit = true, align = true,
-        portrait = container.Portrait, mask = container.PortraitMask,
-        hide = List(container.FrameTexture, container.Flash, container.BossPortraitFrameTexture, main.ReputationColor,
-            main.LevelBackgroundCircle),
-        name = main.Name, level = main.LevelText, labels = main,
-        badges = List(contextual and contextual.PvpBackgroundIcon, contextual and contextual.PvpIcon),
-        badgeCorner = "TOPRIGHT",
+        unit = unit, frame = frame, origin = container, big = true, mirror = true, tagged = true,
+        portrait = container.Portrait,
+        hide = Hidden(List(container.FrameTexture, container.Flash, container.BossPortraitFrameTexture,
+            main.ReputationColor, main.LevelBackgroundCircle), container.Portrait, power, health.HealthBar),
+        name = main.Name, level = main.LevelText, skull = contextual.HighLevelTexture, labels = main,
+        badges = List(contextual.PvpBackgroundIcon, contextual.PvpIcon), mark = contextual.RaidTargetIcon,
         health = health.HealthBar, healthTexts = BarTexts(health, health.HealthBar),
-        power = power, powerTexts = power and BarTexts(power, power) or {},
+        power = power,
     }
 end
 
+-- Les images posées directement sur un cadre. À relever avant d'y créer les nôtres.
+local function DirectTextures(frame)
+    local list = {}
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region.GetObjectType and region:GetObjectType() == "Texture" then list[#list + 1] = region end
+    end
+    return list
+end
+
 -- Le familier et les deux « cible de la cible » : petits cadres, même gabarit à quelques noms près.
--- `fit` : portrait ramené à la hauteur du nom et des barres, ressource alignée sur la vie. Pas pour le
--- familier, dont la barre de vie est accrochée au portrait : déplacer l'un déplacerait l'autre.
-local function SmallParts(frame, unit, fit)
+-- Sur ces cadres, toutes les images posées directement sur le cadre sont du décor (portrait, contour,
+-- alerte de menace) : on les masque toutes, sans se fier aux seuls noms connus. Le portrait de la cible
+-- de la cible échappait à la liste par noms (LJ, 2026-11-29).
+local function SmallParts(frame, unit, mirror)
     local health, power = frame.healthbar or frame.HealthBar, frame.manabar or frame.ManaBar
+    local name = frame.GetName and frame:GetName()
+    local portrait = frame.portrait or frame.Portrait or (name and _G[name .. "Portrait"]) or nil
+    local pet = frame == PetFrame
+    local decor = List(frame.FrameTexture, pet and PetFrameTexture or nil, frame.threatIndicator,
+        pet and PetAttackModeTexture or nil, pet and PetHitIndicator or nil, frame.portrait, frame.Portrait,
+        name and _G[name .. "Portrait"] or nil)
+    local known = {}
+    for _, region in ipairs(decor) do known[region] = true end
+    for _, region in ipairs(DirectTextures(frame)) do
+        if not known[region] then decor[#decor + 1] = region end
+    end
     return {
-        unit = unit, frame = frame, origin = frame, fit = fit, align = fit,
-        portrait = frame.portrait or frame.Portrait, mask = frame.PortraitMask,
-        hide = List(frame.FrameTexture, frame == PetFrame and PetFrameTexture or nil, frame.threatIndicator,
-            frame == PetFrame and PetAttackModeTexture or nil),
-        name = frame.name or frame.Name or (frame == PetFrame and PetName or nil),
-        health = health, healthTexts = health and BarTexts(health, health) or {},
-        power = power, powerTexts = power and BarTexts(power, power) or {},
+        unit = unit, frame = frame, origin = frame, mirror = mirror,
+        portrait = portrait,
+        -- Le jeu rend son opacité au portrait de ces cadres à chaque variation de vie (il le teinte selon
+        -- l'état de l'unité) : le rendre transparent ne tient pas, on le cache.
+        gone = List(frame.portrait, frame.Portrait, name and _G[name .. "Portrait"] or nil),
+        hide = Hidden(decor, nil, power, nil),
+        name = frame.name or frame.Name or (pet and PetName or nil),
+        health = health, healthTexts = health and BarTexts(health, health) or { solo = {} },
+        power = power,
     }
 end
 
 -- Rhabillage, une fois par cadre ------------------------------------------------------------------
 
-local function Cover(bar, kind)
-    local back = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
-    back:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-    back:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+-- Une barre à nous. Le jeu remet les siennes à sa taille quand la cible change et interdit d'y toucher
+-- en combat (LJ, 2026-11-29 : cadre défait en changeant de cible en combat) ; les nôtres ne sont pas
+-- protégées. La barre elle-même est invisible : elle ne sert qu'à faire dimensionner son remplissage par
+-- le jeu, à partir d'une valeur qu'on lui passe sans pouvoir la lire. Ce qui se voit, le fond et l'aplat
+-- de couleur, est posé sur `owner` (le cadre qui porte le nom), en arrière-plan, pour passer sous les
+-- textes.
+local function Driver(parent, owner, kind)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetStatusBarTexture(Style.WHITE)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    local extent = bar:GetStatusBarTexture()
+    extent:SetAlpha(0)
+    local back = owner:CreateTexture(nil, "BACKGROUND", nil, -6)
+    back:SetAllPoints(bar)
     back:SetColorTexture(1, 1, 1, BACK_ALPHA)
-    return { bar = bar, kind = kind, back = back, inset = 0 }
+    local fill = owner:CreateTexture(nil, "BACKGROUND", nil, -5)
+    fill:SetPoint("TOPLEFT", extent, "TOPLEFT", 0, 0)
+    fill:SetPoint("BOTTOMRIGHT", extent, "BOTTOMRIGHT", 0, 0)
+    return { bar = bar, kind = kind, back = back, fill = fill }
 end
 
 local function Skin(label, parts)
+    local kit, mirror = parts.kit, parts.mirror
     parts.label, parts.bars = label, {}
     Step(label .. " : décors", function()
         for _, region in ipairs(parts.hide) do region:SetAlpha(0) end
@@ -229,37 +353,40 @@ local function Skin(label, parts)
         local owner = parts.origin
         parts.box = owner:CreateTexture(nil, "BACKGROUND", nil, -8)
         parts.box:SetColorTexture(PANEL[1], PANEL[2], PANEL[3], PANEL_ALPHA)
-        -- En attendant la première mesure : l'emprise que le jeu donne au cadre dans son mode édition.
-        if parts.frame.Selection then parts.box:SetAllPoints(parts.frame.Selection) else parts.box:SetAllPoints(owner) end
+        parts.box:Hide() -- montré une fois l'emprise mesurée
         parts.edges = Outline(owner, parts.box, "BACKGROUND", -7)
         Tint(parts.edges, CYAN, LINE_ALPHA)
-    end)
-    Step(label .. " : portrait", function()
-        if not parts.portrait then return end
-        Tint(Outline(parts.origin, parts.portrait, "BORDER", 0), NEUTRAL, PORTRAIT_LINE)
+        for _, edge in ipairs(parts.edges) do edge:Hide() end
     end)
     Step(label .. " : barres", function()
-        if parts.health then parts.bars[#parts.bars + 1] = Cover(parts.health, "health") end
-        if parts.power then parts.bars[#parts.bars + 1] = Cover(parts.power, "power") end
+        local owner = parts.name and parts.name:GetParent() or parts.labels or parts.frame
+        parts.bars[1] = Driver(parts.frame, owner, "health")
+        parts.bars[2] = Driver(parts.frame, owner, "power")
+        parts.anchor = parts.bars[1].bar -- les textes s'accrochent à notre barre de vie
+        parts.feedHealth, parts.feedPower = label .. " : valeur de vie", label .. " : valeur de ressource"
     end)
     Step(label .. " : textes", function()
-        Font(parts.name, parts.nameStyle.bold, parts.nameStyle.size, NEUTRAL)
-        if parts.name and parts.fit then
-            parts.name:SetJustifyH("LEFT")
-            parts.name:SetWordWrap(false)
+        local name, level, texts = parts.name, parts.level, parts.healthTexts
+        if name then
+            Font(name, true, kit.name, NEUTRAL, "OUTLINE")
+            name:SetJustifyH(mirror and "RIGHT" or "LEFT")
+            name:SetWordWrap(false)
         end
-        if parts.level then
-            -- Le niveau va dans le coin du portrait. Celui de la cible garde la couleur que le jeu lui
-            -- donne (difficulté du combat).
-            Font(parts.level, true, 10, not parts.tagged and NEUTRAL or nil, "OUTLINE")
-            parts.level:SetJustifyH("RIGHT")
+        if level then
+            -- Celui de la cible garde la couleur que le jeu lui donne (difficulté du combat).
+            Font(level, true, kit.level, not parts.tagged and NEUTRAL or nil, "OUTLINE")
+            level:SetJustifyH(mirror and "RIGHT" or "LEFT")
         end
-        -- Montants en gras : le maigre à contour se lisait mal sur une barre claire (LJ, 2026-11-29).
-        for _, text in ipairs(parts.healthTexts) do Font(text, true, 11, NEUTRAL, "OUTLINE") end
-        for _, text in ipairs(parts.powerTexts) do Font(text, true, 10, NEUTRAL, "OUTLINE") end
+        for _, text in ipairs(AllTexts(texts)) do Font(text, true, kit.value, NEUTRAL, "OUTLINE") end
+        if texts.value and texts.percent then
+            parts.sep = Style.Label(texts.value:GetParent(), true, kit.value, "CENTER")
+            Font(parts.sep, true, kit.value, GREY, "OUTLINE")
+            parts.sep:SetText("|")
+            parts.sep:Hide()
+        end
         if parts.tagged then
-            parts.tag = Style.Label(parts.labels, false, 11, "RIGHT")
-            parts.tag:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+            parts.tag = Style.Label(parts.labels, true, kit.level, "RIGHT")
+            Font(parts.tag, true, kit.level, YELLOW, "OUTLINE")
             parts.tagText = ""
         end
     end)
@@ -268,120 +395,193 @@ end
 
 -- Rafraîchissement, répété ------------------------------------------------------------------
 
--- Pose notre remplissage sur celui du jeu, que l'on rend transparent.
-local function RefreshBar(entry, unit)
-    local stock = entry.bar:GetStatusBarTexture()
-    if not stock then return end
-    if stock ~= entry.stock or entry.placed ~= entry.inset then
-        entry.stock, entry.placed = stock, entry.inset
-        if not entry.fill then
-            local layer, sublevel = stock:GetDrawLayer()
-            entry.fill = entry.bar:CreateTexture(nil, layer or "ARTWORK", nil, math.min(7, (tonumber(sublevel) or 0) + 1))
+-- L'emprise du cadre compact, relevée une fois, avant d'y toucher : de bord à bord du portrait et de la
+-- barre de vie du jeu, à la hauteur de celle-ci. Comptée depuis le coin de `origin`. Un cadre jamais
+-- affiché n'a pas encore de place : on réessaie au battement suivant.
+local function Measure(parts)
+    if parts.slot then return true end
+    local origin, health, portrait = parts.origin, parts.health, parts.portrait
+    if not health then return false end
+    local originLeft, originTop = origin:GetLeft(), origin:GetTop()
+    local left, right, top = health:GetLeft(), health:GetRight(), health:GetTop()
+    if not (originLeft and originTop and left and right and top) then return false end
+    if portrait then
+        local portraitLeft, portraitRight = portrait:GetLeft(), portrait:GetRight()
+        if portraitLeft and portraitRight then
+            left, right = math.min(left, portraitLeft), math.max(right, portraitRight)
         end
-        entry.fill:ClearAllPoints()
-        entry.fill:SetPoint("TOPLEFT", stock, "TOPLEFT", 0, 0)
-        entry.fill:SetPoint("BOTTOMRIGHT", stock, "BOTTOMRIGHT", 0, entry.inset)
-        entry.back:SetPoint("BOTTOMRIGHT", entry.bar, "BOTTOMRIGHT", 0, entry.inset)
     end
-    if stock:GetAlpha() ~= 0 then stock:SetAlpha(0) end
-    Paint(entry.fill, ColorOf(entry, unit))
+    if right - left < 30 then return false end
+    local x, y, width = left - originLeft, top - originTop, right - left
+    -- Un cadre réglable dans le mode édition est centré dans la zone que ce mode dessine, à largeur
+    -- fixe : deux cadres alignés dans le mode édition le sont alors aussi à l'écran (LJ, 2026-11-29 :
+    -- le jeu ne range pas ses barres au même endroit dans le cadre du joueur et dans celui de la cible).
+    local zoneLeft, zoneRight, zoneTop, zoneBottom = Rect(parts.frame.Selection)
+    local centred = zoneLeft and zoneRight - zoneLeft > 30 and true or false
+    if centred then
+        local kit = parts.kit
+        width = kit.width or width
+        x = math.floor(zoneLeft - originLeft + (zoneRight - zoneLeft - width) / 2 + 0.5)
+        y = math.floor(zoneTop - originTop - (zoneTop - zoneBottom - (kit.health + 1 + kit.power)) / 2 + 0.5)
+    end
+    parts.slot = { x = x, y = y, width = width, centred = centred }
+    return true
 end
 
--- Sur le cadre du joueur, la barre de vie du jeu descend de deux pixels sous le haut de la barre de
--- mana (un masque le cachait) : notre remplissage s'arrête un pixel au-dessus.
-local function Overlap(parts)
-    local health, power = parts.bars[1], parts.power
-    if not (health and health.kind == "health" and power and power:IsShown()) then return end
-    local bottom, top = parts.health:GetBottom(), power:GetTop()
-    if not (bottom and top) then return end
-    local inset = top - bottom + 1
-    health.inset = inset > 0 and inset or 0
+-- Nos deux barres, rangées une fois pour toutes : la vie, et le filet de ressource dessous.
+local function PlaceBars(parts)
+    if parts.placed or #parts.bars < 2 then return end
+    parts.placed = true
+    local slot, kit, origin = parts.slot, parts.kit, parts.origin
+    local health, power = parts.bars[1].bar, parts.bars[2].bar
+    health:ClearAllPoints()
+    health:SetPoint("TOPLEFT", origin, "TOPLEFT", slot.x, slot.y)
+    health:SetSize(slot.width, kit.health)
+    power:ClearAllPoints()
+    power:SetPoint("TOPLEFT", origin, "TOPLEFT", slot.x, slot.y - kit.health - 1)
+    power:SetSize(slot.width, kit.power)
+end
+
+-- Passe au jeu la vie et la ressource de l'unité, pour qu'il dimensionne nos remplissages. Ces valeurs
+-- sont masquées : on ne fait que les transmettre. Une unité sans ressource a un maximum nul, et une barre
+-- aux bornes égales reste vide.
+local function FeedHealth(bar, unit)
+    bar:SetMinMaxValues(0, UnitHealthMax(unit))
+    bar:SetValue(UnitHealth(unit))
+end
+
+local function FeedPower(bar, unit)
+    bar:SetMinMaxValues(0, UnitPowerMax(unit))
+    bar:SetValue(UnitPower(unit))
+end
+
+local function Feed(parts)
+    local unit = parts.unit
+    if #parts.bars < 2 or not UnitExists(unit) then return end
+    Step(parts.feedHealth, FeedHealth, parts.bars[1].bar, unit)
+    Step(parts.feedPower, FeedPower, parts.bars[2].bar, unit)
+end
+
+-- Le fond entoure la barre de vie et le filet de ressource, que celui-ci soit montré ou non : le cadre
+-- garde la même taille d'une cible à l'autre.
+local function PlaceBox(parts)
+    if parts.boxed or not parts.box then return end
+    parts.boxed = true
+    local slot, kit = parts.slot, parts.kit
+    parts.box:ClearAllPoints()
+    parts.box:SetPoint("TOPLEFT", parts.origin, "TOPLEFT", slot.x - PAD, slot.y + PAD)
+    parts.box:SetSize(slot.width + 2 * PAD, kit.health + 1 + kit.power + 2 * PAD)
+    parts.box:Show()
+    for _, edge in ipairs(parts.edges) do edge:Show() end
+end
+
+-- La couleur de nos remplissages, et l'image de remplissage du jeu rendue transparente là où sa barre
+-- de vie n'est pas masquée en entier (petits cadres : elle porte des textes).
+local function RefreshBars(parts)
+    for _, entry in ipairs(parts.bars) do Paint(entry.fill, ColorOf(entry, parts.unit)) end
+    local stock = parts.health and parts.health:GetStatusBarTexture()
+    if stock and Differs(stock:GetAlpha(), 0) then stock:SetAlpha(0) end
+end
+
+-- « valeur | pour cent » du côté opposé au nom ; le texte unique (autres modes du jeu, « Mort ») aussi.
+local function PlaceValues(parts)
+    local bar, texts, mirror = parts.anchor, parts.healthTexts, parts.mirror
+    if not bar then return end
+    local edge, inset = mirror and "LEFT" or "RIGHT", mirror and INSET or -INSET
+    for _, text in ipairs(texts.solo) do Pin(text, edge, bar, edge, inset, 0) end
+    local value, percent, sep = texts.value, texts.percent, parts.sep
+    if not (value and percent and sep) then return end
+    if mirror then
+        Pin(value, "LEFT", bar, "LEFT", INSET, 0)
+        Pin(sep, "LEFT", value, "RIGHT", SEP_GAP, 0)
+        Pin(percent, "LEFT", sep, "RIGHT", SEP_GAP, 0)
+    else
+        Pin(percent, "RIGHT", bar, "RIGHT", -INSET, 0)
+        Pin(sep, "RIGHT", percent, "LEFT", -SEP_GAP, 0)
+        Pin(value, "RIGHT", sep, "LEFT", -SEP_GAP, 0)
+    end
+    local both = Shown(value) and Shown(percent)
+    if sep:IsShown() ~= both then sep:SetShown(both) end
+end
+
+-- La place que prennent les montants dans la barre. Si le jeu ne laisse pas mesurer un texte affiché
+-- (valeur masquée), on garde la place prévue par le gabarit.
+local function ValueRoom(parts)
+    local texts = parts.healthTexts
+    local total = 0
+    for _, text in ipairs(AllTexts(texts)) do
+        if Shown(text) then
+            local width = Width(text)
+            if not width then return parts.kit.room end
+            total = total + width + SEP_GAP
+        end
+    end
+    if total == 0 then return 0 end
+    if parts.sep and parts.sep:IsShown() then total = total + (Width(parts.sep) or 4) + SEP_GAP end
+    return math.ceil((total + MIDDLE) / ROOM_STEP) * ROOM_STEP
 end
 
 -- Le nom doit se lire en entier (demande de LJ, 2026-11-29) : sa police rétrécit d'un point à la fois
--- tant qu'il ne tient pas dans `width` ; en dessous de NAME_MIN, il est coupé. Refait seulement quand
--- le nom ou la place changent.
+-- tant qu'il ne tient pas dans `width` ; à la taille minimale, il est coupé. Refait seulement quand le
+-- nom ou la place changent. Un nom qui tient garde sa largeur naturelle : le niveau s'accroche à son bord.
 local function FitName(parts, width)
-    local name = parts.name
+    local name, kit = parts.name, parts.kit
     local text = name:GetText()
     if Secret(text) then text = nil end
     if text ~= nil and text == parts.fitText and parts.fitWidth and math.abs(parts.fitWidth - width) < 0.5 then return end
     parts.fitText, parts.fitWidth = text, width
+    local fits = false
     if text then
-        local style = parts.nameStyle
         name:SetWidth(0) -- sans largeur imposée, pour mesurer le nom entier
-        local size = style.size
+        local size = kit.name
         while true do
-            name:SetFont(style.bold and Style.BOLD or Style.REGULAR, size, "")
+            name:SetFont(Style.BOLD, size, "OUTLINE")
             local needed = name.GetUnboundedStringWidth and name:GetUnboundedStringWidth() or name:GetStringWidth()
-            if size <= style.min or type(needed) ~= "number" or Secret(needed) or needed <= width then break end
+            local known = type(needed) == "number" and not Secret(needed)
+            if known and needed <= width then
+                fits = true
+                break
+            end
+            if not known or size <= kit.min then break end
             size = size - 1
         end
     end
-    name:SetWidth(width)
+    if not fits then name:SetWidth(width) end
 end
 
--- Le nom prend toute la ligne au-dessus de la barre de vie ; le niveau va dans le coin du portrait ;
--- « élite », « rare » ou « boss » se met au bout de la ligne du nom.
+-- Le nom contre un bord de la barre de vie, avec toute la place que les montants laissent. Le niveau
+-- n'est plus dans la barre (demande de LJ, 2026-11-29, pour lire le nom en entier) : il est à cheval sur
+-- le bord du haut du cadre, dans le coin du côté du nom. Sur la cible : « 25+ », le « + » des élites
+-- collé au niveau ; la tête de mort des cibles trop fortes prend la place du niveau.
 local function PlaceTexts(parts)
-    local bar = parts.health
-    local NAME_GAP = parts.nameStyle.gap
-    Pin(parts.name, "BOTTOMLEFT", bar, "TOPLEFT", 1, NAME_GAP)
-    local room = 0
-    if parts.tag then
+    local bar, name, level, box, mirror = parts.anchor, parts.name, parts.level, parts.box, parts.mirror
+    if not bar then return end
+    local near = mirror and "RIGHT" or "LEFT"
+    local toward = mirror and -1 or 1 -- du bord vers le milieu du cadre
+    Pin(name, near, bar, near, toward * INSET, 0)
+    FitName(parts, math.max(24, parts.slot.width - 2 * INSET - ValueRoom(parts)))
+    if not (level and box) then return end
+    local corner = mirror and "TOPRIGHT" or "TOPLEFT"
+    local tag, tagWidth = parts.tag, 0
+    if tag then
         local ok, kind = pcall(UnitClassification, parts.unit)
         local label = ok and not Secret(kind) and TAGS[kind] or ""
         if label ~= parts.tagText then
             parts.tagText = label
-            parts.tag:SetText(label)
+            tag:SetText(label)
         end
-        Pin(parts.tag, "BOTTOMRIGHT", bar, "TOPRIGHT", -1, NAME_GAP)
-        if label ~= "" then room = parts.tag:GetStringWidth() + TAG_GAP end
+        if label ~= "" then tagWidth = Width(tag) or 8 end
     end
-    if parts.level and parts.portrait then Pin(parts.level, "BOTTOMRIGHT", parts.portrait, "BOTTOMRIGHT", -2, 2) end
-    local width = bar:GetWidth()
-    if type(width) == "number" and not Secret(width) and width > room + 20 then FitName(parts, width - room - 2) end
-end
-
--- Le portrait ne dicte pas la hauteur du cadre (demande de LJ, 2026-11-29) : il prend celle du nom et
--- des deux barres, et se range contre elles. Sa place se compte depuis le coin du cadre, pas depuis les
--- barres : rien ne dépend ainsi de rien en boucle. La barre de ressource compte même cachée, pour que le
--- portrait garde la même taille d'une cible à l'autre.
-local function PlacePortrait(parts)
-    local portrait, health, origin, power = parts.portrait, parts.health, parts.origin, parts.power
-    if not (parts.fit and portrait and health) then return end
-    local originLeft, originTop = origin:GetLeft(), origin:GetTop()
-    local top, bottom, left, right = health:GetTop(), health:GetBottom(), health:GetLeft(), health:GetRight()
-    if not (originLeft and originTop and top and bottom and left and right) then return end
-    if power and power:GetBottom() and power:GetLeft() and power:GetRight() then
-        bottom = math.min(bottom, power:GetBottom())
-        left, right = math.min(left, power:GetLeft()), math.max(right, power:GetRight())
+    -- En miroir, le « + » est au bord et le niveau à sa gauche ; sinon le niveau au bord, le « + » après.
+    local levelAt, tagAt = CORNER, CORNER
+    if mirror then levelAt = CORNER + tagWidth else tagAt = CORNER + (Width(level) or 14) end
+    Pin(level, near, box, corner, toward * levelAt, 0)
+    if tag then Pin(tag, near, box, corner, toward * tagAt, 0) end
+    local skull = parts.skull
+    if skull then
+        Pin(skull, near, box, corner, toward * levelAt, 0)
+        if Differs(skull:GetHeight(), 16) then skull:SetSize(12.5, 16) end
     end
-    top = top + parts.nameStyle.gap + parts.nameStyle.size
-    local side = top - bottom
-    if parts.portraitLeft == nil then -- de quel côté des barres le jeu l'a mis
-        local at = portrait:GetLeft()
-        if not at then return end
-        parts.portraitLeft = at < left
-    end
-    if math.abs(portrait:GetWidth() - side) > 0.5 or math.abs(portrait:GetHeight() - side) > 0.5 then
-        portrait:SetSize(side, side)
-    end
-    local x = parts.portraitLeft and (left - PORTRAIT_GAP - side) or (right + PORTRAIT_GAP)
-    Pin(portrait, "TOPLEFT", origin, "TOPLEFT", x - originLeft, top - originTop)
-end
-
--- Sur la cible, le focus et les « cible de la cible », le jeu fait la barre de ressource plus large que
--- la barre de vie (son décor la débordait). On la ramène à la même largeur, calée dessous. C'est la seule
--- opération sur un cadre : elle attend la fin du combat si la barre est protégée.
-local function AlignPower(parts)
-    local health, power = parts.health, parts.power
-    if not (parts.align and health and power) then return end
-    if InCombatLockdown() and power:IsProtected() then return end
-    local width = health:GetWidth()
-    if type(width) ~= "number" or Secret(width) or width < 10 then return end
-    if math.abs(power:GetWidth() - width) > 0.5 then power:SetWidth(width) end
-    Pin(power, "TOPLEFT", health, "BOTTOMLEFT", 0, -1)
 end
 
 -- Logo de faction un peu plus gros que celui du jeu (demande de LJ, 2026-11-29). Le jeu lui rend sa
@@ -391,7 +591,7 @@ local BADGE_SCALE = 1.12
 
 local function Grow(sizes, badge)
     local width, height = badge:GetSize()
-    if type(width) ~= "number" or Secret(width) or width < 1 or height < 1 then return end
+    if type(width) ~= "number" or Secret(width) or Secret(height) or width < 1 or height < 1 then return end
     local want = sizes[badge]
     if want and math.abs(width - want[1]) < 0.5 and math.abs(height - want[2]) < 0.5 then return end
     want = { width * BADGE_SCALE, height * BADGE_SCALE }
@@ -399,60 +599,35 @@ local function Grow(sizes, badge)
     badge:SetSize(want[1], want[2])
 end
 
--- Le fond épouse les pièces visibles (portrait, nom, barres), où que le jeu les ait mises.
-local function PlaceBox(parts)
-    local origin = parts.origin
-    local originLeft, originTop = origin:GetLeft(), origin:GetTop()
-    if not (originLeft and originTop) then return end
-    local left, right, top, bottom
-    for _, piece in ipairs(parts.pieces) do
-        if piece:IsShown() then
-            local l, r, t, b = piece:GetLeft(), piece:GetRight(), piece:GetTop(), piece:GetBottom()
-            if l and r and t and b then
-                left, right = left and math.min(left, l) or l, right and math.max(right, r) or r
-                top, bottom = top and math.max(top, t) or t, bottom and math.min(bottom, b) or b
-            end
-        end
-    end
-    if not left then return end
-    local x, y = left - originLeft - PAD, top - originTop + PAD
-    local width, height = right - left + 2 * PAD, top - bottom + 2 * PAD
-    if parts.boxX and math.abs(parts.boxX - x) < 0.5 and math.abs(parts.boxY - y) < 0.5
-        and math.abs(parts.boxW - width) < 0.5 and math.abs(parts.boxH - height) < 0.5 then
-        return
-    end
-    parts.boxX, parts.boxY, parts.boxW, parts.boxH = x, y, width, height
-    parts.box:ClearAllPoints()
-    parts.box:SetPoint("TOPLEFT", origin, "TOPLEFT", x, y)
-    parts.box:SetSize(width, height)
-end
-
 local function RefreshParts(parts)
     for _, region in ipairs(parts.hide) do
-        if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+        if Differs(region:GetAlpha(), 0) then region:SetAlpha(0) end
     end
-    local portrait, mask = parts.portrait, parts.mask
-    if portrait and mask and portrait.GetNumMaskTextures and portrait:GetNumMaskTextures() > 0 then
-        portrait:RemoveMaskTexture(mask) -- portrait carré
+    for _, region in ipairs(parts.gone or {}) do
+        if region:IsShown() then region:Hide() end
     end
-    AlignPower(parts)
-    if parts.fit and parts.health and parts.name then PlaceTexts(parts) end
-    Overlap(parts)
-    for _, entry in ipairs(parts.bars) do RefreshBar(entry, parts.unit) end
-    PlacePortrait(parts)
-    if parts.box then
-        PlaceBox(parts)
-        -- Logo de faction à cheval sur le coin du cadre, côté portrait (demande de LJ, 2026-11-29).
-        parts.badgeSizes = parts.badgeSizes or {}
-        for _, badge in ipairs(parts.badges or {}) do
-            Pin(badge, "CENTER", parts.box, parts.badgeCorner, 0, 0)
-            Grow(parts.badgeSizes, badge)
-        end
-        local hot = parts.unit == "player" and InCombatLockdown() and true or false
-        if parts.hot ~= hot then
-            parts.hot = hot
-            Tint(parts.edges, hot and ROSE or CYAN, hot and HOT_ALPHA or LINE_ALPHA)
-        end
+    -- Chaque étape à part : un texte qui refuse de se ranger ne doit pas laisser la barre du jeu visible.
+    local label = parts.label
+    Step(label .. " : couleurs", RefreshBars, parts)
+    if not Measure(parts) then return end
+    Step(label .. " : place des barres", PlaceBars, parts)
+    Step(label .. " : place du fond", PlaceBox, parts)
+    if parts.name then Step(label .. " : place du nom", PlaceTexts, parts) end
+    Step(label .. " : place des montants", PlaceValues, parts)
+    if not parts.box then return end
+    -- Logo de faction accolé au cadre, à l'extérieur, du côté du nom : sur le coin, il couvrirait le nom.
+    local mirror = parts.mirror
+    parts.badgeSizes = parts.badgeSizes or {}
+    for _, badge in ipairs(parts.badges or {}) do
+        Pin(badge, mirror and "LEFT" or "RIGHT", parts.box, mirror and "RIGHT" or "LEFT", mirror and 2 or -2, 0)
+        Grow(parts.badgeSizes, badge)
+    end
+    -- Marque de raid (crâne, croix...) à cheval sur le haut du cadre : elle se posait sur le portrait.
+    if parts.mark then Pin(parts.mark, "CENTER", parts.box, "TOP", 0, 0) end
+    local hot = parts.unit == "player" and InCombatLockdown() and true or false
+    if parts.hot ~= hot then
+        parts.hot = hot
+        Tint(parts.edges, hot and ROSE or CYAN, hot and HOT_ALPHA or LINE_ALPHA)
     end
 end
 
@@ -463,7 +638,17 @@ function M:Refresh()
         if parts.frame:IsShown() or not parts.seen then
             parts.seen = true
             Step(parts.label .. " : rafraîchissement", RefreshParts, parts)
+            Feed(parts)
         end
+    end
+end
+
+-- Vie et ressource, vingt fois par seconde, pour les cadres affichés : la « cible de la cible » n'a pas
+-- d'événement à elle, et une barre de vie doit suivre sans retard.
+function M:Feed()
+    if not (self.db.enabled and self.applied) then return end
+    for _, parts in ipairs(records) do
+        if parts.frame:IsShown() then Feed(parts) end
     end
 end
 
@@ -476,12 +661,14 @@ function M:RefreshSoon()
     end)
 end
 
--- Montants toujours affichés (demande de LJ, 2026-11-29) ------------------------------------------
+-- Valeur et pour cent toujours affichés (demandes de LJ, 2026-11-29) --------------------------------
 -- C'est le jeu qui écrit ces textes et décide de les montrer : en permanence, ou seulement au survol.
 -- Forcer leur affichage barre par barre obligerait à écrire dans les cadres du jeu, ce qui les
 -- contamine. On passe donc par le réglage du jeu lui-même (Options > Interface > texte d'état), mis sur
--- « valeur numérique » s'il était sur « aucun ». L'ancienne valeur est gardée pour pouvoir la rendre.
--- Ce réglage vaut pour la vie comme pour la ressource, et pour tous les cadres.
+-- « les deux » : valeur et pour cent. La valeur d'avant nous est gardée pour pouvoir la rendre.
+-- Ce réglage vaut pour tous les cadres du jeu.
+
+local WANTED = "BOTH"
 
 local function ReadSetting(name)
     local ok, value = pcall(GetCVar, name)
@@ -489,20 +676,22 @@ local function ReadSetting(name)
 end
 
 function M:ApplyStatusText()
-    if not self.db.statusText or ReadSetting("statusTextDisplay") ~= "NONE" then return end
-    self.db.statusBefore = { display = "NONE", text = ReadSetting("statusText") }
-    pcall(SetCVar, "statusTextDisplay", "NUMERIC")
+    if not self.db.statusText then return end
+    local display = ReadSetting("statusTextDisplay")
+    if display == nil or display == WANTED then return end
+    self.db.statusBefore = self.db.statusBefore or { display = display, text = ReadSetting("statusText") }
+    pcall(SetCVar, "statusTextDisplay", WANTED)
     pcall(SetCVar, "statusText", "1")
-    ns.Print("cadres : montants de vie et de ressource affichés en permanence (réglage « texte d'état » du jeu). "
-        .. "/ljw cadres montants pour revenir à l'affichage au survol.")
+    ns.Print("cadres : valeur et pour cent de vie affichés en permanence (réglage « texte d'état » du jeu). "
+        .. "/ljw cadres montants pour rendre ce réglage au jeu.")
 end
 
 function M:ToggleStatusText()
     self.db.statusText = not self.db.statusText
     if self.db.statusText then
         self:ApplyStatusText()
-        if ReadSetting("statusTextDisplay") ~= "NONE" then return ns.Print("cadres : montants affichés en permanence.") end
-        return ns.Print("cadres : je n'ai pas pu changer le réglage du jeu ; coche-le dans Options > Interface.")
+        if ReadSetting("statusTextDisplay") == WANTED then return ns.Print("cadres : valeur et pour cent affichés en permanence.") end
+        return ns.Print("cadres : je n'ai pas pu changer le réglage du jeu ; choisis « les deux » dans Options > Interface.")
     end
     local before = self.db.statusBefore
     if before then
@@ -511,27 +700,27 @@ function M:ToggleStatusText()
         self.db.statusBefore = nil
     end
     ns.Print("cadres : je ne touche plus au réglage « texte d'état » du jeu"
-        .. (before and ", remis comme avant (au survol)." or "."))
+        .. (before and ", remis comme avant." or "."))
 end
 
 -- Rhabille les cadres, une seule fois ; ensuite seules les pièces qui bougent sont reprises.
 function M:Apply()
     if self.applied or not self.db.enabled or not PlayerFrame then return end
     self.applied = true
+    self.db.failures = nil -- celles de la séance précédente
     self:ApplyStatusText()
     local function Add(label, build, ...)
         local ok, parts = pcall(build, ...)
         if journal[label] == nil then journalOrder[#journalOrder + 1] = label end
         journal[label] = ok or tostring(parts)
         if not ok then return end
-        parts.pieces = List(parts.portrait, parts.name, parts.health, parts.power)
-        parts.nameStyle = parts.big and BIG_NAME or SMALL_NAME
+        parts.kit = parts.big and BIG or SMALL
         Skin(label, parts)
     end
     Add("joueur", PlayerParts)
     if TargetFrame then Add("cible", TargetParts, TargetFrame, "target") end
     if FocusFrame then Add("focus", TargetParts, FocusFrame, "focus") end
-    if PetFrame then Add("familier", SmallParts, PetFrame, "pet") end
+    if PetFrame then Add("familier", SmallParts, PetFrame, "pet", false) end
     local targetTarget = TargetFrame and (TargetFrame.totFrame or TargetFrameToT) or TargetFrameToT
     if targetTarget then Add("cible de la cible", SmallParts, targetTarget, "targettarget", true) end
     local focusTarget = FocusFrame and (FocusFrame.totFrame or FocusFrameToT) or FocusFrameToT
@@ -547,7 +736,7 @@ end
 -- Commande ----------------------------------------------------------------------------------
 
 -- /ljw cadres          : ce qui a été rhabillé, et ce qui a échoué.
--- /ljw cadres montants : montants de vie et de ressource toujours affichés, ou seulement au survol.
+-- /ljw cadres montants : valeur et pour cent de vie toujours affichés, ou réglage rendu au jeu.
 function M:Status(arg)
     if arg == "montants" then return self:ToggleStatusText() end
     if not self.applied then return ns.Print("cadres : pas encore rhabillés.") end
@@ -559,7 +748,16 @@ function M:Status(arg)
     for _, name in ipairs(journalOrder) do
         if journal[name] ~= true then print(("  %s : %s"):format(name, journal[name])) end
     end
-    print(("  montants : %s (réglage du jeu : %s)"):format(self.db.statusText and "toujours affichés" or "laissés au jeu",
+    for _, parts in ipairs(records) do
+        local slot = parts.slot
+        if slot then
+            print(("  %s : barre de %d sur %d, %s"):format(parts.label, slot.width + 0.5, parts.kit.health,
+                slot.centred and "centrée dans sa zone du mode édition" or "à la place que le jeu lui donnait"))
+        else
+            print(("  %s : pas encore mesuré (cadre jamais affiché)"):format(parts.label))
+        end
+    end
+    print(("  montants : %s (réglage du jeu : %s)"):format(self.db.statusText and "valeur et pour cent" or "laissés au jeu",
         tostring(ReadSetting("statusTextDisplay"))))
 end
 
@@ -582,6 +780,11 @@ function M:OnEnable()
             M:Refresh()
         end)
     end
+    if not self.pulse then
+        self.pulse = C_Timer.NewTicker(PULSE, function()
+            M:Feed()
+        end)
+    end
     if self.applied then ns.Print("cadres : rhabillage réactivé pour les pièces qui changent ; un /reload remet tout d'aplomb.") end
 end
 
@@ -590,6 +793,10 @@ function M:OnDisable()
     if self.beat then
         self.beat:Cancel()
         self.beat = nil
+    end
+    if self.pulse then
+        self.pulse:Cancel()
+        self.pulse = nil
     end
     if self.applied then ns.Print("cadres : rhabillage coupé, fais /reload pour retrouver les cadres d'origine.") end
 end

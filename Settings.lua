@@ -518,7 +518,7 @@ local GROUPS = {
     { name = "interface", entries = {
         { title = "Cadres d'unité", module = "UnitFrames", reload = true, text = "Joueur, cible, focus et cible de la cible.", build = function(pane)
             local function always() return Db("UnitFrames").statusText end
-            pane:Check("Montants de vie et de ressource toujours affichés", always, Flip(always, "cadres", "montants"))
+            pane:Check("Valeur et pour cent de vie toujours affichés", always, Flip(always, "cadres", "montants"))
             pane:Note("Ce réglage est celui du jeu (texte d'état) : il vaut pour tous les cadres.")
         end },
         { title = "Micro-menu", module = "MicroMenu", reload = true, text = "La barre des petits boutons.", build = function(pane)
