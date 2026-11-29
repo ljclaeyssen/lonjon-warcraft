@@ -1,0 +1,41 @@
+## Interface: 16001
+## Title: lonjon-warcraft
+## Notes: Fourre-tout QoL perso. Premier module : variations de stats à l'écran.
+## Author: LJ
+## Version: 0.1.0
+## SavedVariables: LJW_DB, LJMDR_DB
+## OptionalDeps: Auctionator
+
+Core.lua
+Style.lua
+Market.lua
+Places.lua
+Data\RecipeSkill.lua
+Data\Flights.lua
+Data\Sounds.lua
+Data\Vendors.lua
+Data\Books.lua
+Data\SleepingBag.lua
+Data\Training.lua
+Alerts.lua
+Modules\StatCells.lua
+Modules\StatDelta.lua
+Modules\Crafts.lua
+Modules\Repair.lua
+Modules\Buffs.lua
+Modules\Crates.lua
+Modules\Absorb.lua
+Modules\Bolts.lua
+Modules\Costs.lua
+Modules\Skins.lua
+Modules\CraftTimer.lua
+Modules\Mana.lua
+Modules\Flight.lua
+Modules\UnitFrames.lua
+Modules\MicroMenu.lua
+Modules\Bags.lua
+Modules\Meter.lua
+Modules\Books.lua
+Modules\SleepingBag.lua
+Modules\Training.lua
+Settings.lua

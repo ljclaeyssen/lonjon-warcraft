@@ -1,0 +1,289 @@
+-- Core.lua : noyau de lonjon-warcraft (modules, réglages sauvegardés, commande /ljw).
+local ADDON, ns = ...
+
+local PREFIX = "|cff33ccffLJW|r : "
+
+ns.modules = {} -- par nom en minuscules
+ns.order = {}   -- dans l'ordre de chargement
+
+function ns.Print(text)
+    print(PREFIX .. text)
+end
+
+-- Modules ---------------------------------------------------------------------
+
+local Module = {}
+Module.__index = Module
+
+-- Enregistrer un événement inconnu du client lève une erreur : pcall permet
+-- d'écouter des événements optionnels sans casser le chargement.
+function Module:RegisterEvent(event)
+    return pcall(self.frame.RegisterEvent, self.frame, event)
+end
+
+function Module:RegisterUnitEvent(event, unit)
+    return pcall(self.frame.RegisterUnitEvent, self.frame, event, unit)
+end
+
+function Module:UnregisterAllEvents()
+    self.frame:UnregisterAllEvents()
+end
+
+-- Déclare un module. `defaults` remplit module.db (sauvegardé) au chargement.
+-- Le module peut définir OnEnable, OnDisable, OnEvent(event, ...) et une table
+-- `commands` : { unlock = function(self, arg) ... end }.
+function ns:NewModule(name, defaults)
+    defaults = defaults or {}
+    if defaults.enabled == nil then defaults.enabled = true end
+    local module = setmetatable({ name = name, defaults = defaults, frame = CreateFrame("Frame") }, Module)
+    module.frame:SetScript("OnEvent", function(_, event, ...)
+        if module.OnEvent then module:OnEvent(event, ...) end
+    end)
+    ns.modules[name:lower()] = module
+    ns.order[#ns.order + 1] = module
+    return module
+end
+
+local function Fill(db, defaults)
+    for key, value in pairs(defaults) do
+        if type(value) == "table" then
+            if type(db[key]) ~= "table" then db[key] = {} end
+            Fill(db[key], value)
+        elseif db[key] == nil then
+            db[key] = value
+        end
+    end
+    return db
+end
+
+local function SetEnabled(module, on)
+    if module.db.enabled ~= on then
+        module.db.enabled = on
+        local hook = on and module.OnEnable or module.OnDisable
+        if hook then hook(module) end
+    end
+    ns.Print(("%s %s."):format(module.name, on and "activé" or "désactivé"))
+end
+ns.SetEnabled = SetEnabled -- pour la fenêtre de réglages (Settings.lua)
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("ADDON_LOADED")
+loader:SetScript("OnEvent", function(self, _, addon)
+    if addon ~= ADDON then return end
+    self:UnregisterEvent("ADDON_LOADED")
+    -- Réglages d'avant le renommage (2026-11-29) : ils étaient rangés sous LJMDR_DB. On les reprend tels
+    -- quels, puis on vide l'ancien nom pour que le jeu ne l'écrive plus.
+    LJW_DB = LJW_DB or LJMDR_DB or {}
+    LJMDR_DB = nil
+    for _, module in ipairs(ns.order) do
+        module.db = Fill(LJW_DB[module.name] or {}, module.defaults)
+        LJW_DB[module.name] = module.db
+        if module.db.enabled and module.OnEnable then module:OnEnable() end
+    end
+end)
+
+-- Poignée de déplacement --------------------------------------------------------
+-- Un rectangle bleu à glisser, pour les cadres qui ne peuvent pas l'être eux-mêmes (cadre des
+-- buffs, protégé par le client ; panneau d'alertes, sans taille propre). Sa position se compte du
+-- centre de l'écran au milieu de son bord haut : c'est de là que pendent les cartes.
+
+local Mover = {}
+Mover.__index = Mover
+
+-- `onMoved(x, y)` : appelé à la fin d'un glisser ; à lui d'enregistrer la position et de rappeler Place.
+-- `decorate(frame)` : facultatif, pose un exemple dans la poignée à sa création.
+function ns.NewMover(title, onMoved, decorate)
+    return setmetatable({ title = title, onMoved = onMoved, decorate = decorate }, Mover)
+end
+
+function Mover:Offset()
+    local x = self.frame:GetCenter()
+    local screenX, screenY = UIParent:GetCenter()
+    return math.floor(x - screenX + 0.5), math.floor(self.frame:GetTop() - screenY + 0.5)
+end
+
+function Mover:ShowCoords(x, y)
+    self.coords:SetFormattedText("x %d   y %d", x, y)
+end
+
+-- Sans effet tant que la poignée n'a jamais été ouverte.
+function Mover:Place(x, y)
+    if not self.frame then return end
+    self.frame:ClearAllPoints()
+    self.frame:SetPoint("TOP", UIParent, "CENTER", x, y)
+    self:ShowCoords(x, y)
+end
+
+function Mover:Build()
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function()
+        frame:StartMoving()
+        frame:SetScript("OnUpdate", function() self:ShowCoords(self:Offset()) end)
+    end)
+    frame:SetScript("OnDragStop", function()
+        frame:SetScript("OnUpdate", nil)
+        frame:StopMovingOrSizing()
+        self.onMoved(self:Offset())
+    end)
+
+    local backdrop = frame:CreateTexture(nil, "BACKGROUND")
+    backdrop:SetAllPoints()
+    backdrop:SetColorTexture(0, 0.6, 1, 0.25)
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    title:SetPoint("BOTTOM", frame, "TOP", 0, 2)
+    title:SetText(("LJW : %s (glisser, puis /ljw lock)"):format(self.title))
+    self.coords = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    self.coords:SetPoint("BOTTOM", frame, "BOTTOM", 0, 6)
+    self.frame = frame
+    if self.decorate then self.decorate(frame) end
+end
+
+function Mover:Open(width, height, x, y)
+    if not self.frame then self:Build() end
+    self.frame:SetSize(width, height)
+    self:Place(x, y)
+    self.frame:Show()
+end
+
+function Mover:Close()
+    if self.frame then self.frame:Hide() end
+end
+
+-- Cadres déplaçables ------------------------------------------------------------
+-- Chaque module déclare le sien, pour /ljw pos :
+--   { key, alias, anchor, module, get = function() return x, y end, set = function(x, y) [return remarque] end }
+-- `anchor` dit quel point du cadre la position désigne ; elle se compte depuis le centre de l'écran.
+
+ns.frames = {}         -- dans l'ordre de déclaration
+local frameByName = {} -- par clé et par alias
+
+function ns.AddFrame(frame)
+    ns.frames[#ns.frames + 1] = frame
+    frameByName[frame.key] = frame
+    if frame.alias then frameByName[frame.alias] = frame end
+end
+
+local function Describe(frame)
+    if not frame.module.db.enabled then return frame.key .. " : module désactivé" end
+    local x, y = frame.get()
+    return ("%s : x %d, y %d (%s)"):format(frame.key, x, y, frame.anchor)
+end
+
+local NUMBER = "(-?%d+%.?%d*)"
+local function Rounded(text)
+    return math.floor(tonumber(text) + 0.5)
+end
+local POSITION_USAGE = "  /ljw pos <cadre> <x> <y>   ou   /ljw pos <cadre> x <valeur>   ou   /ljw pos <cadre> y <valeur>"
+
+-- /ljw pos                  : position de chaque cadre
+-- /ljw pos <cadre>          : position d'un cadre
+-- /ljw pos <cadre> <x> <y>, /ljw pos <cadre> x <valeur>, /ljw pos <cadre> y <valeur> : la fixe
+-- Sans nom de cadre devant les nombres, c'est celui des stats.
+local function Position(arg)
+    local frame = frameByName[arg:match("^%a+") or ""]
+    if frame then
+        arg = arg:match("^%a+%s*(.-)$")
+    elseif arg == "" then
+        ns.Print("position des cadres, comptée depuis le centre de l'écran")
+        for _, each in ipairs(ns.frames) do print("  " .. Describe(each)) end
+        return print(POSITION_USAGE)
+    else
+        frame = frameByName.stats
+    end
+    if arg == "" or not frame.module.db.enabled then return ns.Print(Describe(frame) .. ".") end
+
+    local x, y = frame.get()
+    local axis, value = arg:match("^([xy])%s*=?%s*" .. NUMBER .. "$")
+    local first, second = arg:match("^" .. NUMBER .. "[%s,;]+" .. NUMBER .. "$")
+    if axis == "x" then
+        x = Rounded(value)
+    elseif axis == "y" then
+        y = Rounded(value)
+    elseif first then
+        x, y = Rounded(first), Rounded(second)
+    else
+        ns.Print("position : je n'ai pas compris « " .. arg .. " ». Cadres : stats, alertes, buffs, absorb, fabrication, mana, vol, livres, sac.")
+        return print(POSITION_USAGE)
+    end
+    local note = frame.set(x, y)
+    ns.Print(Describe(frame) .. (note and (", " .. note) or "") .. ".")
+end
+
+-- Commande --------------------------------------------------------------------
+
+local function Help()
+    ns.Print("commandes (/ljw tout seul ouvre la fenêtre de réglages)")
+    print("  /ljw <module> on|off")
+    print("  /ljw unlock | lock : montre ou cache les poignées pour glisser les cadres (stats, alertes, buffs, absorb, fabrication, mana, vol, livres, sac)")
+    print("  /ljw pos [<cadre> <x> <y>] : position d'un cadre au clavier, 0 0 = centre de l'écran")
+    print("  /ljw test | status")
+    print("  /ljw contraste [0-5] : lisibilité des textes sur décor clair")
+    print("  /ljw combat [clé | filtre | tout] : stats suivies en combat")
+    print("  /ljw crafts [test | son <nom> | oublie <perso>] : crafts à temps de recharge")
+    print("  /ljw repair [seuil <1-100> | son <nom>] : rappel de réparation en ville")
+    print("  /ljw buffs [<clé> | son <nom> | ajoute <numéro>] : son et alerte sur buff reçu")
+    print("  /ljw caisses : caisses détournées classées par coût de la faveur marchande")
+    print("  /ljw absorb [test | segment <points>] : pile de segments pour l'absorption totale")
+    print("  /ljw rouleaux [commission <pourcent>] : rouleau d'étoffe acheté ou étoffes à tisser, gain à l'HV")
+    print("  /ljw couts : état de l'affichage du coût de fabrication dans la fenêtre de métier")
+    print("  /ljw skins [place] : état du rhabillage de la fenêtre de métier ; place = oublie sa position")
+    print("  /ljw fabrication [test | barre] : état du minuteur de fabrication ; test = série d'essai ; barre = cache ou non la barre du jeu")
+    print("  /ljw mana [test] : barre de mana avec la règle des cinq secondes ; test = joue la règle")
+    print("  /ljw vol [test | bouton | carte] : état du minuteur de vol ; test = vol d'essai ; bouton = atterrir au prochain arrêt ; carte = durée sur la carte de vol")
+    print("  /ljw cadres [montants] : état du rhabillage des cadres joueur, cible, familier et focus ; montants = vie et ressource toujours affichées ou au survol")
+    print("  /ljw micro [fondu <0-100>] : état du rhabillage du micro-menu ; fondu = son opacité quand la souris n'est pas dessus")
+    print("  /ljw sacs [tous] : barre des sacs réduite au sac principal encadré ; tous = remontre ou remasque les autres sacs et le trousseau")
+    print("  /ljw compteur : état du rhabillage du compteur de dégâts du jeu")
+    print("  /ljw livres [suivi | epingles | alerte | portee <10-100> | etat] : livres de bibliothèque ; sans rien, la liste complète")
+    print("  /ljw sac [epingles | etat] : sac de couchage ; sans rien, ouvre ou ferme le suivi des étapes")
+    print("  /ljw sorts [rangs | alerte | panneau | etat] : planificateur d'entraînement ; sans rien, sa fenêtre ; rangs = rangs les plus hauts dans les barres")
+    print("  /ljw releve [cadre] : note la structure d'une fenêtre du jeu (métiers par défaut), pour son rhabillage")
+    for _, module in ipairs(ns.order) do
+        print(("  module %s : %s"):format(module.name:lower(), module.db.enabled and "activé" or "désactivé"))
+    end
+end
+
+-- Exécute une commande comme si elle avait été tapée après /ljw : `command` et `arg` en minuscules.
+-- Rend vrai si quelqu'un y a répondu. La fenêtre de réglages passe par ici : ses contrôles ont ainsi
+-- exactement l'effet des commandes.
+function ns.Run(command, arg)
+    arg = arg or ""
+    -- Un nom de module n'est prioritaire que suivi de on|off : une commande peut porter le même nom.
+    local module = ns.modules[command]
+    if module and (arg == "on" or arg == "off") then
+        SetEnabled(module, arg == "on")
+        return true
+    end
+    if command == "pos" then
+        Position(arg)
+        return true
+    end
+    if command == "unlock" or command == "lock" then ns.unlocked = command == "unlock" end
+
+    local handled = false
+    for _, each in ipairs(ns.order) do
+        local run = each.commands and each.commands[command]
+        if run and each.db.enabled then
+            run(each, arg)
+            handled = true
+        end
+    end
+    return handled
+end
+
+SLASH_LJW1 = "/ljw"
+SlashCmdList.LJW = function(msg)
+    -- `arg` : tout ce qui suit le premier mot, sans les espaces de bord.
+    local command, arg = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+    if command == "" then
+        if ns.OpenSettings then return ns.OpenSettings() end
+        return Help()
+    end
+    if command == "aide" or command == "help" then return Help() end
+    if not ns.Run(command, arg) then Help() end
+end
