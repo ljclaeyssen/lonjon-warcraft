@@ -175,6 +175,38 @@ local function Pin(region, point, relative, relativePoint, x, y)
     region:SetPoint(point, relative, relativePoint, x, y)
 end
 
+-- Fait disparaître pour de bon une pièce du jeu. La rendre transparente une fois ne suffit pas pour
+-- celles que le jeu anime lui-même : le halo du repos et l'éclat des dégâts reçus voient leur opacité
+-- réécrite à chaque image, le portrait de la cible de la cible à chaque variation de vie (LJ, 2026-11-29).
+-- On repasse donc derrière le jeu, à chacun de ses appels. Une image ou un texte est en plus caché ; un
+-- cadre ne l'est pas, le jeu interdisant de cacher les siens en combat.
+local killed = {}
+
+local function Kill(region)
+    if killed[region] then return end
+    killed[region] = true
+    local function Clear(self, alpha)
+        if M.db and M.db.enabled and (Secret(alpha) or alpha ~= 0) then self:SetAlpha(0) end
+    end
+    region:SetAlpha(0)
+    hooksecurefunc(region, "SetAlpha", Clear)
+    if region.SetVertexColor then
+        hooksecurefunc(region, "SetVertexColor", function(self, _, _, _, alpha)
+            if alpha ~= nil then Clear(self, alpha) end
+        end)
+    end
+    local kind = region.GetObjectType and region:GetObjectType()
+    if kind ~= "Texture" and kind ~= "FontString" then return end
+    local function Vanish(self)
+        if M.db and M.db.enabled then self:Hide() end
+    end
+    region:Hide()
+    hooksecurefunc(region, "Show", Vanish)
+    hooksecurefunc(region, "SetShown", function(self, shown)
+        if Secret(shown) or shown then Vanish(self) end
+    end)
+end
+
 -- Couleurs ----------------------------------------------------------------------------------
 
 -- Joueur : sa classe. Créature : son hostilité envers nous. Gris pour qui est déconnecté ou déjà pris.
@@ -239,6 +271,19 @@ local function Hidden(list, portrait, power, health)
     return list
 end
 
+-- Sur les grands cadres, la barre de vie du jeu n'est pas seule dans son conteneur : la perte de vie
+-- animée et la perte de vie maximale sont des barres voisines, que le jeu fait apparaître à l'ancienne
+-- place de la barre (LJ, 2026-11-29 : un clignotement à chaque perte de vie). Tous les cadres du
+-- conteneur sont donc masqués ; ses textes, eux, sont des régions et restent.
+local function HealthFrames(list, container)
+    local known = {}
+    for _, region in ipairs(list) do known[region] = true end
+    for _, child in ipairs({ container:GetChildren() }) do
+        if not known[child] then list[#list + 1] = child end
+    end
+    return list
+end
+
 local function PlayerParts()
     local frame = PlayerFrame
     local container = frame.PlayerFrameContainer
@@ -251,10 +296,10 @@ local function PlayerParts()
         portrait = container.PlayerPortrait,
         -- Sans portrait, ce qui s'y posait n'a plus sa place : dégâts reçus, épées du combat (le filet du
         -- cadre passe déjà au rose), « zzz » du repos, cercle du niveau.
-        hide = Hidden(List(container.FrameTexture, container.VehicleFrameTexture, container.AlternatePowerFrameTexture,
+        hide = HealthFrames(Hidden(List(container.FrameTexture, container.VehicleFrameTexture, container.AlternatePowerFrameTexture,
             container.FrameFlash, main.StatusTexture, main.LevelBackgroundCircle, main.HitIndicator,
             contextual.PlayerPortraitCornerIcon, contextual.AttackIcon, contextual.PlayerRestLoop),
-            container.PlayerPortrait, power, health.HealthBar),
+            container.PlayerPortrait, power, health.HealthBar), health),
         name = PlayerName, level = PlayerLevelText, labels = main,
         badges = List(main.PvpBackgroundIcon, contextual.PVPIcon),
         health = health.HealthBar, healthTexts = BarTexts(health, health.HealthBar),
@@ -271,8 +316,8 @@ local function TargetParts(frame, unit)
     return {
         unit = unit, frame = frame, origin = container, big = true, mirror = true, tagged = true,
         portrait = container.Portrait,
-        hide = Hidden(List(container.FrameTexture, container.Flash, container.BossPortraitFrameTexture,
-            main.ReputationColor, main.LevelBackgroundCircle), container.Portrait, power, health.HealthBar),
+        hide = HealthFrames(Hidden(List(container.FrameTexture, container.Flash, container.BossPortraitFrameTexture,
+            main.ReputationColor, main.LevelBackgroundCircle), container.Portrait, power, health.HealthBar), health),
         name = main.Name, level = main.LevelText, skull = contextual.HighLevelTexture, labels = main,
         badges = List(contextual.PvpBackgroundIcon, contextual.PvpIcon), mark = contextual.RaidTargetIcon,
         health = health.HealthBar, healthTexts = BarTexts(health, health.HealthBar),
@@ -347,7 +392,8 @@ local function Skin(label, parts)
     local kit, mirror = parts.kit, parts.mirror
     parts.label, parts.bars = label, {}
     Step(label .. " : décors", function()
-        for _, region in ipairs(parts.hide) do region:SetAlpha(0) end
+        for _, region in ipairs(parts.hide) do Kill(region) end
+        for _, region in ipairs(parts.gone or {}) do Kill(region) end
     end)
     Step(label .. " : fond", function()
         local owner = parts.origin

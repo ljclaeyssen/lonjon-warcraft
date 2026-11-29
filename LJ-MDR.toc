@@ -17,6 +17,8 @@ Data\Vendors.lua
 Data\Books.lua
 Data\SleepingBag.lua
 Data\Training.lua
+Data\Recipes.lua
+Data\RecipeNames.lua
 Alerts.lua
 Modules\StatCells.lua
 Modules\StatDelta.lua
@@ -35,6 +37,9 @@ Modules\UnitFrames.lua
 Modules\MicroMenu.lua
 Modules\Bags.lua
 Modules\Meter.lua
+Modules\Tooltip.lua
+Modules\Recipes.lua
+Modules\Reals.lua
 Modules\Books.lua
 Modules\SleepingBag.lua
 Modules\Training.lua

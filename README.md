@@ -23,16 +23,18 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Réparation** : rappel en ville quand l'équipement est usé.
 - **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
 - **Buffs reçus** : un son et une carte quand un buff arrive.
+- **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
 
 **Métiers**
 - **Coûts de fabrication** : le coût complet à côté de chaque recette, coloré selon la rentabilité.
 - **Caisses détournées** : le coût de la faveur marchande, caisse par caisse.
 - **Rouleaux d'étoffe** : rouleau acheté ou étoffes à tisser.
 - **Fenêtre de métier** : la fenêtre du jeu rhabillée, avec la chance de monter en compétence.
+- **Recettes à apprendre** : les recettes qui te manquent dans le métier ouvert, et où les obtenir (entraîneur, marchand, butin, quête).
 
 **Interface** (les fenêtres du jeu rhabillées, pas remplacées)
 - Cadres du joueur, de la cible, du focus et de la cible de la cible.
-- Micro-menu, barre des sacs, compteur de dégâts.
+- Micro-menu, barre des sacs, compteur de dégâts, infobulles.
 
 **Découverte**
 - **Livres de bibliothèque** : où ils sont, lesquels te manquent, à qui les rendre.
@@ -56,7 +58,7 @@ Addon personnel, écrit pour un seul joueur et testé sur son seul client. Il n'
 
 - **Code** : licence MIT, voir [LICENSE](LICENSE).
 - **Polices** : Oxanium, sous licence SIL Open Font License, voir [Fonts/OFL.txt](Fonts/OFL.txt).
-- **Données du jeu** (dossier `Data` et quelques tables dans le code) : seuils de recettes, longueurs des trajets de vol, prix des marchands, livres de bibliothèque, étapes du sac de couchage et sorts de classe. Elles ont été reprises de l'addon [NaowhForever](https://github.com/naowh-gaming/NaowhForever), qui les tient lui-même du jeu et, pour les prix des sorts, de What's Training (licence MIT, Sveng). Les noms français ont été vérifiés sur Wowhead. Ces données décrivent le jeu ; la licence MIT ci-dessus ne porte que sur le code de ce dépôt.
+- **Données du jeu** (dossier `Data` et quelques tables dans le code) : seuils de recettes, longueurs des trajets de vol, prix des marchands, livres de bibliothèque, étapes du sac de couchage, sorts de classe, recettes de métier et leurs sources. Elles ont été reprises de l'addon [NaowhForever](https://github.com/naowh-gaming/NaowhForever), qui les tient lui-même du jeu et, pour les prix des sorts, de What's Training (licence MIT, Sveng). Les noms français ont été vérifiés sur Wowhead. Ces données décrivent le jeu ; la licence MIT ci-dessus ne porte que sur le code de ce dépôt.
 - Plusieurs modules reprennent des idées de NaowhForever (minuteur de vol, planificateur d'entraînement, livres, sac de couchage) et de PriestShieldVisual (pile d'absorption). Le code a été réécrit.
 
 World of Warcraft est une marque de Blizzard Entertainment. Ce projet n'est affilié ni à Blizzard ni aux auteurs des addons cités.

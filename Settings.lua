@@ -23,7 +23,7 @@ local M = ns:NewModule("Settings", {
 local CYAN, NEUTRAL, PANEL, ROSE = Style.GOOD, Style.NEUTRAL, Style.PANEL, Style.BAD
 local GREY, WHITE = { 0.56, 0.6, 0.63 }, { 1, 1, 1 }
 local PAD = Style.WINDOW_PAD
-local WIDTH, HEIGHT = 690, 604
+local WIDTH, HEIGHT = 690, 661
 local TOP = 56                           -- du haut de la fenêtre au contenu, sous le titre
 local SIDE = 196                         -- largeur de la liste des modules
 local ITEM, GROUP = 19, 22               -- hauteur d'une ligne de la liste, d'un nom de famille
@@ -496,6 +496,12 @@ local GROUPS = {
                 return list
             end, "aucun")
         end },
+        { title = "Réals de Terremine", module = "Reals", text = "Les donjons qu'il reste à faire aujourd'hui pour les réals ternis.", build = function(pane)
+            local function city() return Db("Reals").city end
+            pane:Check("Le cadre vient de lui-même en zone de repos", city, Flip(city, "reals", "capitale"))
+            pane:Action("Cadre des réals", "ouvrir ou fermer", function() Run("reals") end)
+            pane:Note("Il ne compte que les réals gagnés depuis que le module est en place.")
+        end },
     } },
     { name = "métiers", entries = {
         { title = "Coûts de fabrication", module = "Costs", text = "Le coût complet à côté de chaque recette.", build = function(pane)
@@ -513,6 +519,11 @@ local GROUPS = {
         end },
         { title = "Fenêtre de métier", module = "Skins", reload = true, text = "La fenêtre de métier du jeu, à notre style.", build = function(pane)
             pane:Action("Oublier la position de la fenêtre", "remettre", function() Run("skins", "place") end)
+        end },
+        { title = "Recettes à apprendre", module = "Recipes", text = "Les recettes qui te manquent, et où les obtenir.", build = function(pane)
+            local function panel() return Db("Recipes").panel end
+            pane:Check("Panneau accolé à la fenêtre de métier", panel, Flip(panel, "recettes", "panneau"))
+            pane:Note("Un clic sur un entraîneur ou un marchand pose un point de passage.")
         end },
     } },
     { name = "interface", entries = {
@@ -533,6 +544,11 @@ local GROUPS = {
         end },
         { title = "Compteur de dégâts", module = "Meter", reload = true, text = "Le compteur de dégâts du jeu, à notre style.", build = function(pane)
             pane:Note("Pas de réglage.")
+        end },
+        { title = "Infobulles", module = "Tooltip", reload = true, text = "Les infobulles du jeu, à notre style.", build = function(pane)
+            local function ids() return Db("Tooltip").ids end
+            pane:Check("Numéro de l'objet ou du sort", ids, Flip(ids, "infobulle", "numeros"))
+            pane:Note("Les polices des infobulles sont communes à tout le jeu : elles changent partout.")
         end },
     } },
     { name = "découverte", entries = {

@@ -207,7 +207,7 @@ local function Position(arg)
     elseif first then
         x, y = Rounded(first), Rounded(second)
     else
-        ns.Print("position : je n'ai pas compris « " .. arg .. " ». Cadres : stats, alertes, buffs, absorb, fabrication, mana, vol, livres, sac.")
+        ns.Print("position : je n'ai pas compris « " .. arg .. " ». Cadres : stats, alertes, buffs, absorb, fabrication, mana, vol, livres, sac, reals.")
         return print(POSITION_USAGE)
     end
     local note = frame.set(x, y)
@@ -239,6 +239,9 @@ local function Help()
     print("  /ljw micro [fondu <0-100>] : état du rhabillage du micro-menu ; fondu = son opacité quand la souris n'est pas dessus")
     print("  /ljw sacs [tous] : barre des sacs réduite au sac principal encadré ; tous = remontre ou remasque les autres sacs et le trousseau")
     print("  /ljw compteur : état du rhabillage du compteur de dégâts du jeu")
+    print("  /ljw reals [capitale | etat] : donjons qu'il reste à faire aujourd'hui pour les réals de Terremine ternis ; sans rien, ouvre ou ferme le cadre")
+    print("  /ljw recettes [panneau] : recettes du métier ouvert qui te manquent et où les obtenir ; panneau = l'affiche ou le masque")
+    print("  /ljw infobulle [numeros] : état du rhabillage des infobulles ; numeros = affiche ou masque le numéro de l'objet ou du sort")
     print("  /ljw livres [suivi | epingles | alerte | portee <10-100> | etat] : livres de bibliothèque ; sans rien, la liste complète")
     print("  /ljw sac [epingles | etat] : sac de couchage ; sans rien, ouvre ou ferme le suivi des étapes")
     print("  /ljw sorts [rangs | alerte | panneau | etat] : planificateur d'entraînement ; sans rien, sa fenêtre ; rangs = rangs les plus hauts dans les barres")
