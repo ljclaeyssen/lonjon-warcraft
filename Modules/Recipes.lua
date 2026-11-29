@@ -10,6 +10,10 @@
 -- du métier. Une recette choisie montre sa provenance : entraîneurs et marchands les plus proches (un clic
 -- pose un point de passage), monstres, quête, butin mondial.
 --
+-- Sous le titre, une ligne toujours visible donne le rang suivant du métier (Compagnon, Expert, Artisan) et
+-- le PNJ le plus proche chez qui le passer, avec ses coordonnées : remarque de LJ, ces entraîneurs-là ne
+-- sont pas forcément en capitale.
+--
 -- Données : Data/Recipes.lua (table de NaowhForever, recopiée telle quelle) et Data/RecipeNames.lua (noms
 -- français des PNJ). La logique est réécrite d'après son RecipeFinder.lua.
 --
@@ -32,6 +36,7 @@ local GOLD, ORANGE, VIOLET = { 0.9, 0.76, 0.3 }, { 0.89, 0.6, 0.29 }, { 0.79, 0.
 local WIDTH, PAD = 390, 10
 local ROWS, LINE = 13, 20                          -- lignes visibles de la liste, hauteur d'une ligne
 local LIST_TOP = 30                                -- du haut du panneau à la liste
+local RANK_HEIGHT = 38                             -- place de la ligne du rang suivant, au-dessus de la liste
 local DETAIL_LINES, DETAIL_HEIGHT = 10, 208        -- lignes de provenance, hauteur gardée au détail
 local NEAREST = 3                                  -- entraîneurs ou marchands montrés, les plus proches
 -- Colonnes d'une ligne de PNJ de la table.
@@ -213,11 +218,12 @@ local function Para(out, text)
     out[#out + 1] = { text = text }
 end
 
+local function NpcText(npc, extra)
+    return ("%s · %s %.1f, %.1f%s"):format(NpcName(npc), Places.ZoneName(npc[NPC_MAP]), npc[NPC_X], npc[NPC_Y], extra or "")
+end
+
 local function NpcLine(out, npc, extra)
-    out[#out + 1] = {
-        text = ("%s · %s %.1f, %.1f%s"):format(NpcName(npc), Places.ZoneName(npc[NPC_MAP]), npc[NPC_X], npc[NPC_Y], extra or ""),
-        npc = npc,
-    }
+    out[#out + 1] = { text = NpcText(npc, extra), npc = npc }
 end
 
 -- Les entraîneurs d'une recette ou d'un rang : des numéros de ligne dans `trainers`, ou leurs propres PNJ.
@@ -237,30 +243,38 @@ local function RankName(rank)
     return name
 end
 
--- Le rang de métier à passer avant de pouvoir apprendre la recette.
-local function DescribeRank(out, state)
-    local rank
+-- Le rang suivant du métier : le premier dont le plafond dépasse le mien. Rien au dernier rang.
+local function NextRank(state)
     for _, entry in ipairs(state.data.ranks or {}) do
-        if entry.cap > state.max then
-            rank = entry
-            break
-        end
+        if entry.cap > state.max then return entry end
     end
-    if not rank then return end
+    return nil
+end
+
+-- Comment passer un rang : ce qu'il faut faire, son prix chez un entraîneur, le PNJ de mon camp le plus
+-- proche chez qui le faire, et ce qui suit sa ligne (le prix du manuel chez un marchand).
+local function RankStep(rank, data)
     if rank.item then
-        Para(out, ("Ton plafond est %d. D'abord lire %s (compétence %d) :"):format(state.max,
-            ItemName(rank.item, "le manuel du rang suivant"), rank.skill))
-        for _, npc in ipairs(Nearest(rank.vendors, 1)) do NpcLine(out, npc, "  " .. Coins(npc[NPC_PRICE])) end
+        local npc = Nearest(rank.vendors, 1)[1]
+        return "lire " .. ItemName(rank.item, "le manuel du rang suivant"), nil, npc, npc and ("  " .. Coins(npc[NPC_PRICE]))
     elseif rank.quest then
         local title = QuestTitle(rank.quest[Places.Side()], rank.questName)
-        Para(out, ("Ton plafond est %d. D'abord la quête « %s » (%scompétence %d) :"):format(state.max, title,
-            rank.level and ("niveau %d, "):format(rank.level) or "", rank.skill))
-        for _, npc in ipairs(Nearest(rank.teachers, 1)) do NpcLine(out, npc) end
-    else
-        Para(out, ("Ton plafond est %d. D'abord apprendre %s (%s, compétence %d) :"):format(state.max,
-            RankName(rank), Coins(rank.cost), rank.skill))
-        for _, npc in ipairs(Nearest(Trainers(rank.t, state.data), 1)) do NpcLine(out, npc) end
+        return ("la quête « %s »"):format(title), nil, Nearest(rank.teachers, 1)[1]
     end
+    return "apprendre " .. RankName(rank), Coins(rank.cost), Nearest(Trainers(rank.t, data), 1)[1]
+end
+
+-- Le rang de métier à passer avant de pouvoir apprendre la recette.
+local function DescribeRank(out, state)
+    local rank = NextRank(state)
+    if not rank then return end
+    local what, cost, npc, suffix = RankStep(rank, state.data)
+    local needs = {}
+    if cost then needs[#needs + 1] = cost end
+    if rank.level then needs[#needs + 1] = ("niveau %d"):format(rank.level) end
+    needs[#needs + 1] = ("compétence %d"):format(rank.skill)
+    Para(out, ("Ton plafond est %d. D'abord %s (%s) :"):format(state.max, what, table.concat(needs, ", ")))
+    if npc then NpcLine(out, npc, suffix) end
 end
 
 local function DescribeVendor(out, recipe, pattern)
@@ -380,6 +394,14 @@ local function ShowTip(row)
     if ok then GameTooltip:Show() else GameTooltip:Hide() end
 end
 
+-- Clic sur une ligne de PNJ : un point de passage chez lui.
+local function GoTo(self)
+    local npc = self.npc
+    if npc and npc[NPC_MAP] and npc[NPC_MAP] > 0 then
+        Places.Waypoint(NpcName(npc), npc[NPC_MAP], npc[NPC_X], npc[NPC_Y])
+    end
+end
+
 function M:BuildPanel(parent)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetSize(WIDTH, LIST_TOP + ROWS * LINE + DETAIL_HEIGHT + PAD)
@@ -402,10 +424,35 @@ function M:BuildPanel(parent)
     panel.count:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -PAD)
     panel.count:SetTextColor(GREY[1], GREY[2], GREY[3])
 
+    -- Le rang suivant du métier et le PNJ le plus proche chez qui le passer : toujours visible, parce
+    -- qu'Expert et Artisan ne s'apprennent pas forcément en capitale. Un clic pose un point de passage.
+    local rank = CreateFrame("Button", nil, panel)
+    rank:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD - 2, -(LIST_TOP - 2))
+    rank:SetSize(WIDTH - 2 * PAD + 4, RANK_HEIGHT - 4)
+    rank.hover = Style.Fill(rank, "HIGHLIGHT", CYAN[1], CYAN[2], CYAN[3], 0.12)
+    rank.hover:SetAllPoints()
+    rank.text = Style.Label(rank, false, 11)
+    rank.text:SetPoint("TOPLEFT", rank, "TOPLEFT", 2, -1)
+    rank.text:SetWidth(WIDTH - 2 * PAD)
+    rank.text:SetWordWrap(false)
+    rank.where = Style.Label(rank, false, 12)
+    rank.where:SetPoint("TOPLEFT", rank.text, "BOTTOMLEFT", 0, -3)
+    rank.where:SetWidth(WIDTH - 2 * PAD)
+    rank.where:SetWordWrap(false)
+    rank:SetScript("OnClick", GoTo)
+    rank:Hide()
+    panel.rank = rank
+
+    -- La liste et le détail s'accrochent à ce repère, qui descend quand la ligne du rang est montrée.
+    local body = CreateFrame("Frame", nil, panel)
+    body:SetSize(WIDTH, 1)
+    body:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -LIST_TOP)
+    panel.body = body
+
     panel.rows = {}
     for index = 1, ROWS do
         local row = CreateFrame("Button", nil, panel)
-        row:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD - 4, -(LIST_TOP + (index - 1) * LINE))
+        row:SetPoint("TOPLEFT", body, "TOPLEFT", PAD - 4, -((index - 1) * LINE))
         row:SetSize(WIDTH - 2 * PAD + 4, LINE)
         row.back = Style.Fill(row, "BACKGROUND", CYAN[1], CYAN[2], CYAN[3], 0.12)
         row.back:SetAllPoints()
@@ -448,8 +495,8 @@ function M:BuildPanel(parent)
     end)
 
     local rule = Style.Fill(panel, "ARTWORK", 1, 1, 1, 0.1)
-    rule:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -(LIST_TOP + ROWS * LINE + 6))
-    rule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -(LIST_TOP + ROWS * LINE + 6))
+    rule:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -(ROWS * LINE + 6))
+    rule:SetPoint("TOPRIGHT", body, "TOPRIGHT", -PAD, -(ROWS * LINE + 6))
     rule:SetHeight(1)
     panel.name = Style.Label(panel, true, 13)
     panel.name:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -8)
@@ -469,12 +516,7 @@ function M:BuildPanel(parent)
         line.text:SetPoint("TOPLEFT", line, "TOPLEFT", 2, -1)
         line.text:SetWidth(WIDTH - 2 * PAD - 4)
         line.text:SetWordWrap(true)
-        line:SetScript("OnClick", function(self)
-            local npc = self.npc
-            if npc and npc[NPC_MAP] and npc[NPC_MAP] > 0 then
-                Places.Waypoint(NpcName(npc), npc[NPC_MAP], npc[NPC_X], npc[NPC_Y])
-            end
-        end)
+        line:SetScript("OnClick", GoTo)
         panel.lines[index] = line
     end
     self.panel = panel
@@ -542,9 +584,37 @@ function M:RenderDetail(state)
     end
 end
 
+-- La ligne du rang suivant, entre le titre et la liste. Au dernier rang elle disparaît et la liste remonte.
+function M:RenderRank(state)
+    local panel = self.panel
+    local strip, rank = panel.rank, NextRank(state)
+    local top = LIST_TOP
+    if rank then
+        local what, cost, npc, suffix = RankStep(rank, state.data)
+        local ready = state.skill >= rank.skill and UnitLevel("player") >= (rank.level or 0)
+        local color = ready and GREEN or NEUTRAL
+        strip.text:SetText(("Rang suivant dès %d%s : %s%s"):format(rank.skill,
+            rank.level and (", niveau %d"):format(rank.level) or "", what, cost and (", " .. cost) or ""))
+        strip.text:SetTextColor(color[1], color[2], color[3])
+        local placed = npc and npc[NPC_MAP] and npc[NPC_MAP] > 0
+        strip.npc = placed and npc or nil
+        strip.where:SetText(npc and NpcText(npc, suffix) or "Aucun PNJ relevé pour ta faction.")
+        color = placed and CYAN or GREY
+        strip.where:SetTextColor(color[1], color[2], color[3])
+        strip.hover:SetShown(placed and true or false)
+        strip:EnableMouse(placed and true or false)
+        top = top + RANK_HEIGHT
+    end
+    strip:SetShown(rank ~= nil)
+    panel.body:ClearAllPoints()
+    panel.body:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -top)
+    panel:SetHeight(top + ROWS * LINE + DETAIL_HEIGHT + PAD)
+end
+
 function M:Render()
     local panel, state = self.panel, self.state
     if not (panel and state) then return end
+    self:RenderRank(state)
     -- Sans recette choisie (ou si elle vient d'être apprise), la première de la liste.
     if not (self.selected and FindRecipe(state, self.selected)) then
         local first = state.groups.ready[1] or state.groups.later[1] or state.groups.rank[1]
@@ -588,7 +658,7 @@ function M:Render()
         local track = ROWS * LINE
         local size = math.max(12, track * ROWS / #items)
         panel.thumb:ClearAllPoints()
-        panel.thumb:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -2, -(LIST_TOP + (track - size) * self.offset / last))
+        panel.thumb:SetPoint("TOPRIGHT", panel.body, "TOPRIGHT", -2, -((track - size) * self.offset / last))
         panel.thumb:SetHeight(size)
         panel.thumb:Show()
     else
@@ -672,6 +742,13 @@ function M:Command(arg)
         print(("  métier ouvert : %s, compétence %d / %d ; %d à apprendre maintenant, %d plus tard, %d au rang suivant"):format(
             SpellName(state.data.skillSpell) or state.line, state.skill, state.max,
             #state.groups.ready, #state.groups.later, #state.groups.rank))
+        local rank = NextRank(state)
+        if rank then
+            local what, _, npc = RankStep(rank, state.data)
+            print(("  rang suivant : dès %d, %s ; %s"):format(rank.skill, what, npc and NpcText(npc) or "aucun PNJ relevé"))
+        else
+            print("  rang suivant : aucun, tu es au dernier rang relevé.")
+        end
     else
         print("  aucun métier lu : ouvre la fenêtre d'un de tes métiers (pas celui d'un autre joueur).")
     end

@@ -13,6 +13,11 @@
 --     fin exacts, UNIT_SPELLCAST_SUCCEEDED en compte une de plus ;
 --   * une interruption, un échec ou l'arrêt de la série (StopRecipeRepeat) y mettent fin.
 -- Entre deux fabrications le jeu marque une courte pause, mesurée au fil de la série.
+--
+-- Seconde source, à nous (2026-11-29) : LJ a vu le minuteur partir avec « Tout créer » mais pas avec
+-- « Créer » et une quantité saisie. Faute de pouvoir lire le code du jeu, la cause n'est pas établie. Au clic
+-- sur « Créer », si le jeu ne nous a pas donné de série, la quantité est lue dans la case d'à côté, et la série
+-- démarre à la première incantation de fabrication qui suit.
 local _, ns = ...
 
 local Style = ns.Style
@@ -30,6 +35,7 @@ local DIM_ALPHA = 0.16                      -- segments pas encore faits
 local MIN_BATCH = 2
 local GUESS_CAST, FIRST_PAUSE = 3, 0.3      -- durées supposées avant la première mesure
 local STALE, STOP_GRACE, END_HOLD = 5, 1, 1
+local ASK_GRACE = 2                         -- du clic sur « Créer » au début de la première incantation, au plus
 local MS = 1000
 local CASTING_SPELL = 9                     -- rang du numéro de sort dans les retours de UnitCastingInfo
 local EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }
@@ -37,6 +43,7 @@ local SAMPLE = { count = 8, done = 2, part = 0.5, left = 17, name = "Rouleau de 
 local TEST = { count = 6, cast = 1.5, name = "Fabrication d'essai" }
 
 local job -- la série en cours : { recipeID, name, count, done, cast, pause, castStart, castEnd, lastEnd, start }
+local asked -- quantité lue au clic sur « Créer », en attente de la première incantation : { count, at }
 
 local function Secret(value)
     return issecretvalue ~= nil and issecretvalue(value)
@@ -180,7 +187,7 @@ function M:Render()
 end
 
 function M:Stop()
-    job = nil
+    job, asked = nil, nil
     RestoreCastBars()
     self:UnregisterAllEvents()
     if self.watch then
@@ -221,18 +228,23 @@ function M:Begin(new)
     self:Render()
 end
 
--- Le jeu vient de lancer `count` fabrications de `recipeID`.
-local function OnCraft(recipeID, count)
+-- Une série de `count` fabrications de `recipeID` démarre. `source` dit qui l'annonce : le jeu, ou le clic
+-- sur « Créer » ; dans ce second cas le sort doit être une recette, pour ne pas prendre une autre incantation.
+local function Launch(recipeID, count, source)
     if not (M.db and M.db.enabled) or type(recipeID) ~= "number" then return end
-    local asked = tonumber(count) or 1
-    count = asked
+    local wanted = tonumber(count) or 1
+    count = wanted
     local recipe = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(recipeID)
+    if type(recipe) ~= "table" and source ~= "jeu" then
+        M.lastCraft = ("sort %d incanté après %s, mais le jeu ne le connaît pas comme recette"):format(recipeID, source)
+        return
+    end
     if type(recipe) == "table" and type(recipe.numAvailable) == "number" and recipe.numAvailable > 0 then
         count = math.min(count, recipe.numAvailable) -- pas plus que ce que les composants permettent
     end
     -- Gardé pour /ljw fabrication : de quoi comprendre pourquoi une série ne s'est pas affichée.
-    M.lastCraft = ("recette %d, %s demandée(s), %d retenue(s)%s"):format(recipeID, tostring(asked), count,
-        count < MIN_BATCH and ", pas de minuteur en dessous de deux" or "")
+    M.lastCraft = ("recette %d, %s demandée(s), %d retenue(s), annoncée par %s%s"):format(recipeID, tostring(wanted),
+        count, source, count < MIN_BATCH and ", pas de minuteur en dessous de deux" or "")
     if count < MIN_BATCH then return end
     local spell = C_Spell.GetSpellInfo(recipeID)
     local cast = type(spell) == "table" and (spell.castTime or 0) / MS or 0
@@ -240,6 +252,49 @@ local function OnCraft(recipeID, count)
         name = (type(recipe) == "table" and recipe.name) or (type(spell) == "table" and spell.name) or "",
         cast = cast > 0 and cast or GUESS_CAST })
 end
+
+-- Le jeu vient de lancer `count` fabrications de `recipeID`. (Il passe d'autres arguments ensuite.)
+local function OnCraft(recipeID, count)
+    Launch(recipeID, count, "jeu")
+end
+
+-- La quantité saisie dans la case à côté du bouton « Créer ».
+local function Quantity(box)
+    if not box then return nil end
+    local ok, value = pcall(function() return box.GetValue and box:GetValue() or box:GetNumber() end)
+    return ok and tonumber(value) or nil
+end
+
+-- Clic sur « Créer », après le jeu. S'il nous a donné la série à l'instant, rien à faire ; sinon la quantité
+-- de la case est gardée un instant, pour la première incantation de fabrication qui suit.
+local function OnCreateClick(page)
+    if not (M.db and M.db.enabled) then return end
+    local now = GetTime()
+    local count = Quantity(page.CreateMultipleInputBox)
+    local given = job and not job.test and job.start == now
+    M.lastClick = ("%s dans la case, série %s"):format(tostring(count),
+        given and "déjà annoncée par le jeu" or "pas annoncée par le jeu")
+    if given or (job and not job.test) or not count or count < MIN_BATCH then return end
+    local mine = { count = count, at = now }
+    asked = mine
+    M:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
+    C_Timer.After(ASK_GRACE, function()
+        if asked ~= mine then return end
+        asked = nil
+        if not job then M:UnregisterAllEvents() end
+    end)
+end
+
+-- Le bouton « Créer » : la fenêtre de métier se charge à la demande, on s'y accroche quand elle s'ouvre.
+local loader = CreateFrame("Frame")
+loader:SetScript("OnEvent", function(self)
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    local button = page and page.CreateButton
+    if not button then return end
+    self:UnregisterAllEvents()
+    button:HookScript("OnClick", function() OnCreateClick(page) end)
+    M.clickHooked = true
+end)
 
 -- L'incantation s'est arrêtée sans réussir : si la suivante ne démarre pas très vite, la série est finie.
 local function CastStopped()
@@ -251,6 +306,13 @@ local function CastStopped()
 end
 
 function M:OnEvent(event, _, _, spellID)
+    -- Première incantation après un clic sur « Créer » que le jeu ne nous a pas annoncé : la série démarre ici.
+    if asked and not job and event == "UNIT_SPELLCAST_START" then
+        local want = asked
+        asked = nil
+        if GetTime() <= want.at + ASK_GRACE then Launch(spellID, want.count, "le clic sur Créer") end
+        if not job then return self:UnregisterAllEvents() end
+    end
     if not job or job.test then return end
     if event == "UPDATE_TRADESKILL_CAST_STOPPED" then return CastStopped() end
     if spellID ~= job.recipeID then return end
@@ -321,6 +383,8 @@ function M:Command(arg)
     ns.Print("minuteur de fabrication (/ljw fabrication test | barre)")
     print("  écoute des fabrications : " .. (self.hooked and "en place" or "PAS en place"))
     print("  dernière fabrication lancée : " .. (self.lastCraft or "aucune vue depuis le chargement"))
+    print("  bouton Créer : " .. (self.clickHooked and "écouté" or "pas encore écouté (ouvre un métier)")
+        .. " ; dernier clic : " .. (self.lastClick or "aucun vu depuis le chargement"))
     print("  série en cours : " .. (job and ("%d / %d"):format(job.done, job.count) or "aucune"))
     print(("  cadre : %s, x %d, y %d"):format(not self.view and "pas encore créé"
         or (self.view:IsShown() and "affiché" or "caché"), self.db.x, self.db.y))
@@ -337,6 +401,10 @@ M.commands = {
 
 -- Les crochets ne se retirent pas : coupé, le module les ignore simplement.
 function M:OnEnable()
+    if not self.clickHooked then
+        loader:RegisterEvent("TRADE_SKILL_SHOW")
+        loader:GetScript("OnEvent")(loader) -- la fenêtre est peut-être déjà là
+    end
     if self.hooked then return end
     self.hooked = true
     hooksecurefunc(C_TradeSkillUI, "CraftRecipe", OnCraft)
