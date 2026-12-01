@@ -23,7 +23,7 @@ local M = ns:NewModule("Settings", {
 local CYAN, NEUTRAL, PANEL, ROSE = Style.GOOD, Style.NEUTRAL, Style.PANEL, Style.BAD
 local GREY, WHITE = { 0.56, 0.6, 0.63 }, { 1, 1, 1 }
 local PAD = Style.WINDOW_PAD
-local WIDTH, HEIGHT = 690, 661
+local WIDTH, HEIGHT = 690, 680
 local TOP = 56                           -- du haut de la fenêtre au contenu, sous le titre
 local SIDE = 196                         -- largeur de la liste des modules
 local ITEM, GROUP = 19, 22               -- hauteur d'une ligne de la liste, d'un nom de famille
@@ -439,10 +439,11 @@ local GROUPS = {
                 function(points) Run("absorb", "segment " .. points) end, tostring)
             pane:Action("Aperçu", "tester", function() Run("absorb", "test") end)
         end },
-        { title = "Barre de mana", module = "Mana", text = "Mana, régénération et règle des cinq secondes.", build = function(pane)
-            local function hidden() return Db("Mana").hideGameBars end
-            pane:Check("Cacher la barre de mana du jeu sous le personnage", hidden, Flip(hidden, "mana", "jeu"))
-            pane:Action("Jouer la règle des cinq secondes", "tester", function() Run("mana", "test") end)
+        { title = "Barre de ressource", module = "Resources", text = "Mana ou énergie selon le personnage, à la même place.", build = function(pane)
+            pane:Note("Mana : régénération et règle des cinq secondes. Énergie : les points de combo en cinq segments dessous.")
+            local function hidden() return Db("Resources").hideGameBars end
+            pane:Check("Cacher la barre et les points de combo du jeu sous le personnage", hidden, Flip(hidden, "ressource", "jeu"))
+            pane:Action("Jouer la règle des cinq secondes", "tester", function() Run("ressource", "test") end)
         end },
         { title = "Minuteur de fabrication", module = "CraftTimer", text = "Le temps restant d'une série de fabrications.", build = function(pane)
             local function hidden() return Db("CraftTimer").hideCastBar end
@@ -541,6 +542,11 @@ local GROUPS = {
             local function hidden() return Db("Bags").hideOthers end
             pane:Check("Masquer les autres sacs et le trousseau", hidden, Flip(hidden, "sacs", "tous"))
             pane:Note("Décoche le temps d'équiper un sac neuf.")
+        end },
+        { title = "Camelote", module = "Junk", text = "Les objets gris vendus d'eux-mêmes chez un marchand.", build = function(pane)
+            local function report() return Db("Junk").report end
+            pane:Check("Dire dans le chat ce qui a été vendu", report, Flip(report, "camelote", "bilan"))
+            pane:Note("Seuls les objets gris qui ont un prix de vente partent, dès qu'un marchand s'ouvre.")
         end },
         { title = "Compteur de dégâts", module = "Meter", reload = true, text = "Le compteur de dégâts du jeu, à notre style.", build = function(pane)
             pane:Note("Pas de réglage.")

@@ -15,7 +15,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 **Affichages**
 - **Stats en combat** : les variations de tes statistiques, à l'écran.
 - **Absorption** : une pile de segments pour l'absorption totale.
-- **Barre de mana** : mana, régénération et règle des cinq secondes.
+- **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes) ou l'énergie (points de combo en cinq segments), à la même place.
 - **Minuteur de fabrication** : le temps restant d'une série de fabrications.
 - **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
 
@@ -35,6 +35,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 **Interface** (les fenêtres du jeu rhabillées, pas remplacées)
 - Cadres du joueur, de la cible, du focus et de la cible de la cible.
 - Micro-menu, barre des sacs, compteur de dégâts, infobulles.
+- **Camelote** : les objets gris vendus d'eux-mêmes dès qu'un marchand s'ouvre.
 
 **Découverte**
 - **Livres de bibliothèque** : où ils sont, lesquels te manquent, à qui les rendre.
