@@ -2,7 +2,8 @@
 --
 -- Coût = somme, sur les composants obligatoires d'une recette, de quantité × prix d'achat, pour UNE
 -- fabrication. Le prix d'achat est le prix PNJ dès qu'un PNJ vend l'objet, sinon celui de l'hôtel
--- des ventes (Market.BuyPrice). Un composant sans aucun prix connu donne « + ? ».
+-- des ventes (Market.BuyPrice, qui fait exception pour les récoltes rares vendues à prix plafond par un
+-- PNJ : hôtel des ventes d'abord). Un composant sans aucun prix connu donne « + ? ».
 -- Sa couleur dit si l'objet fabriqué se revend plus cher que ce coût : vert à l'hôtel des ventes
 -- (commission déduite), sinon bleu à un PNJ, sinon rouge ; gris quand on ne peut pas juger.
 --

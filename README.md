@@ -16,11 +16,12 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Stats en combat** : les variations de tes statistiques, à l'écran.
 - **Absorption** : une pile de segments pour l'absorption totale.
 - **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes) ou l'énergie (points de combo en cinq segments), à la même place.
+- **Litanie de Lumière** : pour le prêtre qui a ce talent, les soins qui l'ont déclenché et la mana rendue (estimée).
 - **Minuteur de fabrication** : le temps restant d'une série de fabrications.
 - **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
 
 **Alertes**
-- **Réparation** : rappel en ville quand l'équipement est usé.
+- **Réparation** : l'équipement réparé de lui-même chez un marchand, et un rappel en ville quand il est usé.
 - **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
 - **Buffs reçus** : un son et une carte quand un buff arrive.
 - **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
@@ -28,14 +29,16 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 **Métiers**
 - **Coûts de fabrication** : le coût complet à côté de chaque recette, coloré selon la rentabilité.
 - **Caisses détournées** : le coût de la faveur marchande, caisse par caisse.
+- **Commissions d'artisan** : ce que coûte chaque commission à l'hôtel des ventes (objet demandé plus commission), de la moins chère à la plus chère ; où les livrer, et lesquelles sont déjà faites.
 - **Rouleaux d'étoffe** : rouleau acheté ou étoffes à tisser.
 - **Fenêtre de métier** : la fenêtre du jeu rhabillée, avec la chance de monter en compétence.
 - **Recettes à apprendre** : les recettes qui te manquent dans le métier ouvert, et où les obtenir (entraîneur, marchand, butin, quête).
 
 **Interface** (les fenêtres du jeu rhabillées, pas remplacées)
 - Cadres du joueur, de la cible, du focus et de la cible de la cible.
-- Micro-menu, barre des sacs, compteur de dégâts, infobulles.
+- Micro-menu, barre des sacs, compteur de dégâts, infobulles, fenêtre de discussion.
 - **Camelote** : les objets gris vendus d'eux-mêmes dès qu'un marchand s'ouvre.
+- **Favoris** : des objets marqués d'un Alt + clic gauche (cadre et étoile sur l'icône), verrouillés chez un marchand et pendant un désenchantement, rachetés s'ils partent quand même.
 
 **Découverte**
 - **Livres de bibliothèque** : où ils sont, lesquels te manquent, à qui les rendre.
@@ -60,6 +63,6 @@ Addon personnel, écrit pour un seul joueur et testé sur son seul client. Il n'
 - **Code** : licence MIT, voir [LICENSE](LICENSE).
 - **Polices** : Oxanium, sous licence SIL Open Font License, voir [Fonts/OFL.txt](Fonts/OFL.txt).
 - **Données du jeu** (dossier `Data` et quelques tables dans le code) : seuils de recettes, longueurs des trajets de vol, prix des marchands, livres de bibliothèque, étapes du sac de couchage, sorts de classe, recettes de métier et leurs sources. Elles ont été reprises de l'addon [NaowhForever](https://github.com/naowh-gaming/NaowhForever), qui les tient lui-même du jeu et, pour les prix des sorts, de What's Training (licence MIT, Sveng). Les noms français ont été vérifiés sur Wowhead. Ces données décrivent le jeu ; la licence MIT ci-dessus ne porte que sur le code de ce dépôt.
-- Plusieurs modules reprennent des idées de NaowhForever (minuteur de vol, planificateur d'entraînement, livres, sac de couchage) et de PriestShieldVisual (pile d'absorption). Le code a été réécrit.
+- Plusieurs modules reprennent des idées de NaowhForever (minuteur de vol, planificateur d'entraînement, livres, sac de couchage) de PriestShieldVisual (pile d'absorption) et de LitanyOfLightTracker (Cheytac Heals, licence MIT : suivi de la Litanie de Lumière). Le code a été réécrit.
 
 World of Warcraft est une marque de Blizzard Entertainment. Ce projet n'est affilié ni à Blizzard ni aux auteurs des addons cités.

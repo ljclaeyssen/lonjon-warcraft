@@ -88,11 +88,35 @@ function Market.VendorPrice(id)
     return VENDOR[id] or ListedVendorPrice(id) or SeenVendorPrice(id)
 end
 
+-- Récoltes rares qu'un PNJ de Forever vend à prix plafond, pour empêcher qu'on en fasse monter le cours
+-- (demande de LJ, 2026-12-15, exemple du cristal des arcanes : 50 po chez le PNJ, 9 po à l'hôtel des
+-- ventes). Ce plafond n'est pas leur prix : pour elles, c'est l'hôtel des ventes qui compte.
+-- Liste relevée le 2026-12-15 dans les prix de marchands qu'Auctionator a notés chez LJ, noms pris sur
+-- Wowhead : huit récoltes à 50 po, et deux à 20 po que j'ai jointes parce qu'elles relèvent du même
+-- plafonnement. Un objet à 50 po qui n'est pas une récolte (une bague de bijoutier) n'y est pas.
+local CAPPED = {
+    [12363] = true,  -- Cristal des arcanes, 50 po
+    [13468] = true,  -- Lotus noir, 50 po
+    [248819] = true, -- Gangrecristal, 50 po
+    [248820] = true, -- Torbernite, 50 po
+    [248822] = true, -- Lotus mortifère, 50 po
+    [249274] = true, -- Stranglevigne, 50 po
+    [249426] = true, -- Pechblende, 50 po
+    [249429] = true, -- Écaille immaculée, 50 po
+    [249424] = true, -- Chaperose, 20 po
+    [249425] = true, -- Bauxite, 20 po
+}
+
 -- Ce que coûte un objet à l'achat : le prix PNJ dès qu'un PNJ le vend (même si l'hôtel des ventes
--- est moins cher : règle fixée par LJ), sinon le prix de l'hôtel des ventes. Second retour : vrai
--- si c'est un prix PNJ.
+-- est moins cher : règle fixée par LJ), sinon le prix de l'hôtel des ventes. Exception : les récoltes à
+-- prix plafond ci-dessus prennent le prix de l'hôtel des ventes, tant qu'il est connu et sous le plafond.
+-- Second retour : vrai si c'est un prix PNJ.
 function Market.BuyPrice(id)
     local vendor = Market.VendorPrice(id)
+    if vendor and CAPPED[id] then
+        local auction = Market.Price(id)
+        if auction and auction < vendor then return auction, false end
+    end
     if vendor then return vendor, true end
     return Market.Price(id), false
 end

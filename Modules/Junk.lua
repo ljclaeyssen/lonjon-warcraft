@@ -41,7 +41,9 @@ local function Scan()
     for bag = 0, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and not Secret(info.quality) and info.quality == POOR and not info.hasNoValue then
+            -- Un favori (Modules/Favorites.lua) ne part jamais, même gris.
+            local kept = ns.Favorites and ns.Favorites.Has(info and info.itemID)
+            if info and not kept and not Secret(info.quality) and info.quality == POOR and not info.hasNoValue then
                 local price = SellPrice(info.hyperlink or info.itemID)
                 if price > 0 then
                     local stack = info.stackCount or 1

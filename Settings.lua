@@ -23,7 +23,7 @@ local M = ns:NewModule("Settings", {
 local CYAN, NEUTRAL, PANEL, ROSE = Style.GOOD, Style.NEUTRAL, Style.PANEL, Style.BAD
 local GREY, WHITE = { 0.56, 0.6, 0.63 }, { 1, 1, 1 }
 local PAD = Style.WINDOW_PAD
-local WIDTH, HEIGHT = 690, 680
+local WIDTH, HEIGHT = 690, 756
 local TOP = 56                           -- du haut de la fenêtre au contenu, sous le titre
 local SIDE = 196                         -- largeur de la liste des modules
 local ITEM, GROUP = 19, 22               -- hauteur d'une ligne de la liste, d'un nom de famille
@@ -445,6 +445,13 @@ local GROUPS = {
             pane:Check("Cacher la barre et les points de combo du jeu sous le personnage", hidden, Flip(hidden, "ressource", "jeu"))
             pane:Action("Jouer la règle des cinq secondes", "tester", function() Run("ressource", "test") end)
         end },
+        { title = "Litanie de Lumière", module = "Litany", text = "Prêtre : les soins qui déclenchent le talent, et la mana rendue.", build = function(pane)
+            pane:Note("La mana rendue est estimée d'après le coût des sorts : le jeu ne la donne pas.")
+            local function reset() return Db("Litany").resetOnLogin end
+            pane:Check("Remettre les compteurs à zéro à chaque connexion", reset, Flip(reset, "litanie", "connexion"))
+            pane:Action("Cadre du suivi", "ouvrir ou fermer", function() Run("litanie") end)
+            pane:Action("Compteurs", "remettre à zéro", function() Run("litanie", "zero") end)
+        end },
         { title = "Minuteur de fabrication", module = "CraftTimer", text = "Le temps restant d'une série de fabrications.", build = function(pane)
             local function hidden() return Db("CraftTimer").hideCastBar end
             pane:Check("Cacher la barre d'incantation du jeu pendant une série", hidden, Flip(hidden, "fabrication", "barre"))
@@ -462,7 +469,11 @@ local GROUPS = {
         { title = "Panneau d'alertes", module = "Alerts", text = "Les cartes de réparation, de crafts et de buffs.", build = function(pane)
             pane:Note("Pas de réglage. Sa place se choisit avec « Déplacer les cadres à la souris », dans Général.")
         end },
-        { title = "Réparation", module = "Repair", text = "Un rappel en ville quand l'équipement est usé.", build = function(pane)
+        { title = "Réparation", module = "Repair", text = "Réparation chez le marchand, et rappel en ville quand l'équipement est usé.", build = function(pane)
+            local function auto() return Db("Repair").auto end
+            pane:Check("Réparer tout seul chez un marchand qui répare", auto, Flip(auto, "repair", "auto"))
+            local function guild() return Db("Repair").guild end
+            pane:Check("Sur la banque de guilde d'abord, sur ton or ensuite", guild, Flip(guild, "repair", "guilde"))
             pane:Slider("Seuil de durabilité", 1, 100, 1, function() return Db("Repair").threshold end,
                 function(threshold) Run("repair", "seuil " .. threshold) end, Percent)
             pane:Sound("Son (vide : aucun)", function() return Db("Repair").sound end,
@@ -512,6 +523,11 @@ local GROUPS = {
             pane:Action("Tableau des caisses", "ouvrir", function() Run("caisses") end)
             pane:Note("Les filtres par métier et le tri se règlent dans le tableau.")
         end },
+        { title = "Commissions d'artisan", module = "Writs", text = "Ce que coûte chaque commission, de la moins chère à la plus chère.", build = function(pane)
+            pane:Action("Tableau des commissions", "ouvrir", function() Run("commissions") end)
+            pane:Note("Les commissions déjà faites sur ce personnage sont masquées : une case du tableau les remontre.")
+            pane:Note("Un clic sur une ligne pose un point de passage chez le PNJ à qui la livrer.")
+        end },
         { title = "Rouleaux d'étoffe", module = "Bolts", text = "Rouleau acheté ou étoffes à tisser, et gain à la revente.", build = function(pane)
             pane:Slider("Commission de l'HV", 0, 20, 1, function() return Db("Bolts").cut end,
                 function(cut) Run("rouleaux", "commission " .. cut) end, Percent)
@@ -548,6 +564,16 @@ local GROUPS = {
             pane:Check("Dire dans le chat ce qui a été vendu", report, Flip(report, "camelote", "bilan"))
             pane:Note("Seuls les objets gris qui ont un prix de vente partent, dès qu'un marchand s'ouvre.")
         end },
+        { title = "Favoris", module = "Favorites", text = "Des objets marqués, protégés de la vente et du désenchantement.", build = function(pane)
+            pane:Note("Alt + clic gauche sur un objet le marque ou le libère ; ou /ljw favori, la souris dessus.")
+            local function mark() return Db("Favorites").mark end
+            pane:Check("Cadre et étoile sur l'icône des favoris dans les sacs", mark, Flip(mark, "favori", "marque"))
+            local function lock() return Db("Favorites").lock end
+            pane:Check("Verrouiller les favoris chez un marchand et pendant un désenchantement", lock, Flip(lock, "favori", "verrou"))
+            local function buyback() return Db("Favorites").buyback end
+            pane:Check("Racheter aussitôt un favori vendu quand même", buyback, Flip(buyback, "favori", "rachat"))
+            pane:Action("Liste des favoris", "dans le chat", function() Run("favori", "liste") end)
+        end },
         { title = "Compteur de dégâts", module = "Meter", reload = true, text = "Le compteur de dégâts du jeu, à notre style.", build = function(pane)
             pane:Note("Pas de réglage.")
         end },
@@ -555,6 +581,12 @@ local GROUPS = {
             local function ids() return Db("Tooltip").ids end
             pane:Check("Numéro de l'objet ou du sort", ids, Flip(ids, "infobulle", "numeros"))
             pane:Note("Les polices des infobulles sont communes à tout le jeu : elles changent partout.")
+        end },
+        { title = "Discussion", module = "Chat", reload = true, text = "La fenêtre de discussion du jeu, à notre style.", build = function(pane)
+            local function stamps() return Db("Chat").timestamps end
+            pane:Check("L'heure devant chaque message", stamps, Flip(stamps, "chat", "heure"))
+            pane:Note("Les boutons du côté reviennent quand la souris passe sur la fenêtre de discussion.")
+            pane:Note("Oxanium ne couvre que l'alphabet latin : un message en cyrillique ou en coréen s'affiche mal.")
         end },
     } },
     { name = "découverte", entries = {

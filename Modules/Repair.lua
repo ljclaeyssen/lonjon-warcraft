@@ -7,6 +7,11 @@
 -- est « en ville » tant qu'on est au repos ou que ce nom n'a pas changé.
 -- La carte reste affichée tant qu'on est en ville avec une durabilité globale sous le seuil ; elle disparaît quand
 -- on quitte le lieu ou qu'on a réparé.
+--
+-- Réparation automatique (demande de LJ, 2026-12-10 : « comme l'addon AutoRepair ») : à l'ouverture d'un
+-- marchand qui répare, tout l'équipement est réparé, et le prix est dit dans le chat. Comme AutoRepair
+-- (Markyxl), dont LJ se servait en mode « sur mon or seulement » : sur son or par défaut ; au choix, sur la
+-- banque de guilde d'abord, puis sur son or si la guilde n'a pas payé.
 local _, ns = ...
 
 local Style, Alerts = ns.Style, ns.Alerts
@@ -14,6 +19,8 @@ local Style, Alerts = ns.Style, ns.Alerts
 local M = ns:NewModule("Repair", {
     threshold = 100, -- rappel si la durabilité globale est sous ce pourcentage ; 100 = la moindre usure
     sound = "",      -- fichier de WeakAuras_SharedMedia/Sounds, sans extension ; vide = aucun son
+    auto = true,     -- répare tout seul chez un marchand qui répare
+    guild = false,   -- essaie d'abord la banque de guilde
 })
 
 local LOGIN_DELAY = 8   -- secondes après l'entrée en jeu, le temps que l'équipement soit chargé
@@ -103,7 +110,56 @@ function M:Later(delay, arrival)
     end)
 end
 
+-- Réparation automatique ---------------------------------------------------------------------
+
+local GUILD_WAIT = 0.6 -- secondes laissées à la banque de guilde pour payer, avant de payer soi-même
+
+-- Ce que coûte de tout réparer chez le marchand ouvert, ou rien s'il n'y a rien à réparer ici.
+local function RepairCost()
+    if not (CanMerchantRepair and CanMerchantRepair()) then return nil end
+    local cost, can = GetRepairAllCost()
+    if not can or type(cost) ~= "number" or cost <= 0 then return nil end
+    return cost
+end
+
+local function Coins(copper)
+    return ns.Market.Coins(copper)
+end
+
+-- Répare sur son or. `after` : texte ajouté quand la guilde n'a pas payé.
+local function RepairOnOwnGold(after)
+    local cost = RepairCost()
+    if not cost then return end
+    if cost > GetMoney() then
+        return ns.Print(("réparation : pas assez d'or pour réparer (%s)."):format(Coins(cost)))
+    end
+    RepairAllItems(false)
+    ns.Print(("réparation : équipement réparé pour %s%s."):format(Coins(cost), after or ""))
+end
+
+function M:AutoRepair()
+    if not self.db.auto then return end
+    local cost = RepairCost()
+    if not cost then return end
+    if self.db.guild and IsInGuild() and CanGuildBankRepair and CanGuildBankRepair() then
+        RepairAllItems(true)
+        -- La guilde peut refuser (plafond du jour, banque vide) sans le dire : on regarde ce qu'il reste à payer.
+        return C_Timer.After(GUILD_WAIT, function()
+            if not RepairCost() then
+                return ns.Print(("réparation : équipement réparé sur la banque de guilde (%s)."):format(Coins(cost)))
+            end
+            RepairOnOwnGold(", la banque de guilde n'ayant pas payé")
+        end)
+    end
+    RepairOnOwnGold()
+end
+
 function M:OnEvent(event, ...)
+    if event == "MERCHANT_SHOW" then
+        local ok, problem = pcall(self.AutoRepair, self)
+        if not ok then self.lastError = tostring(problem) end
+        return
+    end
     if event == "PLAYER_REGEN_ENABLED" then
         if self.dirty then self:Later(UPDATE_DELAY) end
     elseif event == "PLAYER_ENTERING_WORLD" and not self.started then
@@ -118,12 +174,22 @@ function M:OnEvent(event, ...)
 end
 
 -- /ljw repair               : durabilité actuelle, et montre la carte
+-- /ljw repair auto          : répare ou non tout seul chez un marchand
+-- /ljw repair guilde        : essaie ou non la banque de guilde d'abord
 -- /ljw repair seuil <1-100> : rappel sous ce pourcentage (100 = la moindre usure)
 -- /ljw repair son <nom>     : son joué à l'arrivée ; « aucun » pour le couper. Un fichier du pack
 --                               (moan, kaching...) ou un son du jeu (enclume, un numéro : voir Alerts.lua)
 function M:Command(arg)
     local word, rest = (arg or ""):match("^(%S*)%s*(.-)$")
-    if word == "seuil" then
+    if word == "auto" then
+        self.db.auto = not self.db.auto
+        return ns.Print("réparation : chez un marchand qui répare, l'équipement est "
+            .. (self.db.auto and "réparé tout seul." or "laissé tel quel."))
+    elseif word == "guilde" then
+        self.db.guild = not self.db.guild
+        return ns.Print("réparation automatique : " .. (self.db.guild and "la banque de guilde d'abord, ton or ensuite."
+            or "sur ton or seulement."))
+    elseif word == "seuil" then
         local threshold = tonumber(rest)
         if threshold and threshold >= 1 and threshold <= PERCENT then self.db.threshold = math.floor(threshold) end
         ns.Print(("réparation : rappel quand la durabilité globale est sous %d %%."):format(self.db.threshold))
@@ -145,10 +211,14 @@ function M:Command(arg)
         ns.Print(("réparation : durabilité globale %d %%, rappel sous %d %%, %s."):format(math.floor(overall),
             self.db.threshold, IsResting() and "zone de repos"
                 or self.place and ("toujours à " .. self.place) or "hors ville"))
+        print(("  réparation automatique : %s%s"):format(self.db.auto and "en place" or "coupée",
+            self.db.auto and (self.db.guild and ", banque de guilde d'abord" or ", sur ton or") or ""))
+        if _G.frmautorepair then print("  l'addon AutoRepair est encore chargé : il répare lui aussi, tu peux le désactiver.") end
+        if self.lastError then print("  dernière erreur : " .. self.lastError) end
         -- Rien à rappeler ici : un aperçu de la carte, qui s'efface tout seul.
         if not self.shown then Alerts.Show("repair", Card(overall), PREVIEW_HOLD) end
     else
-        ns.Print("réparation : /ljw repair [seuil <1-100> | son <nom> | son aucun]")
+        ns.Print("réparation : /ljw repair [auto | guilde | seuil <1-100> | son <nom> | son aucun]")
     end
 end
 
@@ -163,6 +233,7 @@ function M:OnEnable()
     self:RegisterEvent("ZONE_CHANGED")
     self:RegisterEvent("ZONE_CHANGED_INDOORS")
     self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    self:RegisterEvent("MERCHANT_SHOW")
     if self.started then self:Later(UPDATE_DELAY) end -- réactivé en cours de session
 end
 
