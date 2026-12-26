@@ -44,6 +44,7 @@ Modules\Tooltip.lua
 Modules\Chat.lua
 Modules\Recipes.lua
 Modules\Reals.lua
+Modules\FpsCap.lua
 Modules\Favorites.lua
 Modules\Junk.lua
 Modules\Books.lua

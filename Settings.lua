@@ -26,7 +26,7 @@ local PAD = Style.WINDOW_PAD
 local WIDTH, HEIGHT = 690, 756
 local TOP = 56                           -- du haut de la fenêtre au contenu, sous le titre
 local SIDE = 196                         -- largeur de la liste des modules
-local ITEM, GROUP = 19, 22               -- hauteur d'une ligne de la liste, d'un nom de famille
+local ITEM, GROUP = 18, 22               -- hauteur d'une ligne de la liste, d'un nom de famille (30 lignes : 19 débordait)
 local PANE = WIDTH - SIDE - 3 * PAD      -- largeur du volet de droite
 local ROW = 28                           -- hauteur d'une ligne de réglage
 local LINE = 0.08                        -- filets de séparation
@@ -439,8 +439,8 @@ local GROUPS = {
                 function(points) Run("absorb", "segment " .. points) end, tostring)
             pane:Action("Aperçu", "tester", function() Run("absorb", "test") end)
         end },
-        { title = "Barre de ressource", module = "Resources", text = "Mana ou énergie selon le personnage, à la même place.", build = function(pane)
-            pane:Note("Mana : régénération et règle des cinq secondes. Énergie : les points de combo en cinq segments dessous.")
+        { title = "Barre de ressource", module = "Resources", text = "Mana, énergie ou rage selon le personnage, à la même place.", build = function(pane)
+            pane:Note("Mana : régénération et règle des cinq secondes. Énergie : les points de combo en cinq segments dessous. Rage : la valeur seule.")
             local function hidden() return Db("Resources").hideGameBars end
             pane:Check("Cacher la barre et les points de combo du jeu sous le personnage", hidden, Flip(hidden, "ressource", "jeu"))
             pane:Action("Jouer la règle des cinq secondes", "tester", function() Run("ressource", "test") end)
@@ -587,6 +587,11 @@ local GROUPS = {
             pane:Check("L'heure devant chaque message", stamps, Flip(stamps, "chat", "heure"))
             pane:Note("Les boutons du côté reviennent quand la souris passe sur la fenêtre de discussion.")
             pane:Note("Oxanium ne couvre que l'alphabet latin : un message en cyrillique ou en coréen s'affiche mal.")
+        end },
+        { title = "IPS max. à Zul'Farrak", module = "FpsCap", text = "Une petite fenêtre pour la limite d'images, dans Zul'Farrak seulement.", build = function(pane)
+            pane:Note("Elle vient d'elle-même à l'arrivée dans le donjon. Un clic sur sa ligne coche ou décoche l'option "
+                .. "graphique « IPS max. à l'avant-plan » ; le curseur reste celui du jeu.", 2)
+            pane:Action("Option du jeu", "basculer", function() Run("ips", "bascule") end)
         end },
     } },
     { name = "découverte", entries = {

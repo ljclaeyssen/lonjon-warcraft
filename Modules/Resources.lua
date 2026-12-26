@@ -6,11 +6,13 @@
 --         ████████████ 65 / 100 ░░░░░░░                    énergie : rien d'autre que la valeur
 --         ━━━ ━━━ ━━━ ─── ───                              et un segment par point de combo
 --
+--         ██████ 34 / 100 ░░░░░░░░░░░░░                    rage : rien d'autre que la valeur
+--
 -- Un seul module, une seule place, une seule poignée (idée de LJ, 2026-12-01 : « ça pourrait faire un module
 -- resources, quand j'aurai un war on fera la barre de rage pareil »). Il réunit l'ancien Modules/Mana.lua
 -- (2026-11-28) et la barre d'énergie écrite le 2026-12-01. Chaque personnage voit la barre de sa ressource ;
--- un druide en félin a du mana et de l'énergie : la barre de mana reste en haut, celle d'énergie dessous.
--- Une ressource de plus (la rage) = une section de plus, sur le modèle de celle de l'énergie.
+-- un druide en félin a du mana et de l'énergie : la barre de mana reste en haut, celle d'énergie dessous ;
+-- en ours, celle de rage prend la place de celle d'énergie.
 --
 -- Mana. Même disposition que la barre de FullManaForever dont LJ se servait (le nombre dans la barre, la
 -- régénération à droite, les secondes de la règle à gauche), à notre style : aplats, Oxanium, pas de reflet
@@ -32,17 +34,21 @@
 -- est une barre bornée de (n - 1) à n : le client la remplit ou non, sans que le code sache combien il y a
 -- de points (procédé de DandersFrames_UnitFrames/ClassPower.lua, installé sur ce client). La barre
 -- n'apparaît que si la ressource affichée est l'énergie : un voleur toujours, un druide en félin seulement.
+--
+-- Rage. Demande de LJ (2026-12-21) : « faut la rage maintenant, tout pareil que les autres ». La même barre
+-- que celle d'énergie, en rouge foncé, sans rien dessous : un guerrier toujours, un druide en ours seulement.
+-- Tenue pour masquée elle aussi.
 local _, ns = ...
 
 local Style = ns.Style
 
 local M = ns:NewModule("Resources", {
     x = 0, y = -230,     -- du centre de l'écran au milieu du bord haut de la première barre
-    hideGameBars = true, -- cache la barre de mana ou d'énergie du jeu sous le personnage (pas celle du portrait)
+    hideGameBars = true, -- cache la barre de ressource du jeu sous le personnage (pas celle du portrait)
 })
 
 local POWER = Enum and Enum.PowerType or {}
-local MANA, ENERGY, COMBO = POWER.Mana or 0, POWER.Energy or 3, POWER.ComboPoints or 4
+local MANA, RAGE, ENERGY, COMBO = POWER.Mana or 0, POWER.Rage or 1, POWER.Energy or 3, POWER.ComboPoints or 4
 local FSR = 5 -- secondes de la règle
 local BAR_WIDTH, BAR_HEIGHT = 210, 16
 local STACK_GAP = 6                           -- entre deux barres, quand le personnage en a deux
@@ -55,6 +61,7 @@ local BLUE = { 0.08, 0.24, 0.66 }     -- bleu mana foncé
 local SPEND = { 0.45, 0.68, 1 }       -- bleu clair : le mana que le sort en cours va consommer
 local GOLD = { 0.72, 0.58, 0.06 }     -- jaune énergie foncé, pour que le nombre blanc reste lisible
 local RED = { 0.88, 0.28, 0.24 }      -- points de combo
+local CRIMSON = { 0.62, 0.10, 0.10 }  -- rouge rage foncé, même raison
 local TRACK = { 0.03, 0.05, 0.07, 0.85 }
 local PALE = { 0.78, 0.97, 1 }
 local DIM_ALPHA = 0.16                -- segment d'un point pas encore gagné
@@ -93,14 +100,17 @@ local function MaxMana()
     return max
 end
 
--- Énergie maximum, ou rien si la ressource affichée n'est pas l'énergie (ou si le client la masque).
-local function MaxEnergy()
+-- Maximum de cette ressource, ou rien si ce n'est pas la ressource affichée (ou si le client le masque).
+local function MaxShown(wanted)
     local kind = UnitPowerType("player")
-    if Secret(kind) or kind ~= ENERGY then return nil end
-    local max = UnitPowerMax("player", ENERGY)
+    if Secret(kind) or kind ~= wanted then return nil end
+    local max = UnitPowerMax("player", wanted)
     if Secret(max) or type(max) ~= "number" or max <= 0 then return nil end
     return max
 end
+
+local function MaxEnergy() return MaxShown(ENERGY) end
+local function MaxRage() return MaxShown(RAGE) end
 
 -- Régénération du mana par seconde : celle « en incantation » pendant la règle, la normale sinon. Peut
 -- être masquée (en combat) : bonne seulement pour un affichage.
@@ -136,12 +146,12 @@ local function GameBar()
     return Usable(personal)
 end
 
--- Le jeu montre-t-il là une ressource que nous dessinons nous-mêmes ? Le mana ou l'énergie (accord de LJ
--- pour l'énergie, 2026-12-01). Un druide en ours y voit sa rage, que nous ne dessinons pas : elle reste.
+-- Le jeu montre-t-il là une ressource que nous dessinons nous-mêmes ? Le mana, l'énergie (accord de LJ,
+-- 2026-12-01) ou la rage. Toute autre ressource reste à la barre du jeu.
 local function Drawn()
     local kind = UnitPowerType("player")
     if Secret(kind) then return false end
-    return (kind == MANA and MaxMana() ~= nil) or MaxEnergy() ~= nil
+    return (kind == MANA and MaxMana() ~= nil) or MaxEnergy() ~= nil or MaxRage() ~= nil
 end
 
 -- Cache ou rend la barre du jeu. On ne la cache que si nous dessinons la ressource qu'elle montre.
@@ -235,11 +245,12 @@ local function BuildMana(parent)
     return section
 end
 
-local function BuildEnergy(parent)
+-- Une section qui ne montre que la valeur : la barre en haut, le nombre dedans (énergie, rage).
+local function BuildPlain(parent, color, height)
     local section = CreateFrame("Frame", nil, parent)
-    section:SetSize(BAR_WIDTH, ENERGY_HEIGHT)
+    section:SetSize(BAR_WIDTH, height)
 
-    local bar = NewBar(section, GOLD)
+    local bar = NewBar(section, color)
     bar:SetPoint("TOPLEFT", section, "TOPLEFT", 0, 0)
     bar:SetSize(BAR_WIDTH, BAR_HEIGHT)
     local track = bar:CreateTexture(nil, "BACKGROUND")
@@ -250,6 +261,17 @@ local function BuildEnergy(parent)
     local text = Style.Text(over, Style.BOLD, 12)
     text:SetPoint("CENTER", over, "CENTER", 0, 0)
     text:SetTextColor(1, 1, 1)
+
+    section.bar, section.text = bar, text
+    return section
+end
+
+local function BuildRage(parent)
+    return BuildPlain(parent, CRIMSON, BAR_HEIGHT)
+end
+
+local function BuildEnergy(parent)
+    local section = BuildPlain(parent, GOLD, ENERGY_HEIGHT)
 
     -- Les points de combo : une barre par point, bornée de (n - 1) à n.
     local width = (BAR_WIDTH - (POINTS - 1) * PIP_GAP) / POINTS
@@ -265,7 +287,7 @@ local function BuildEnergy(parent)
         pips[index] = pip
     end
 
-    section.bar, section.text, section.pips = bar, text, pips
+    section.pips = pips
     return section
 end
 
@@ -278,9 +300,10 @@ function M:Build()
     view:SetSize(BAR_WIDTH, 1)
     view:SetFrameStrata("MEDIUM")
     self.view = view
-    self.mana, self.energy = BuildMana(view), BuildEnergy(view)
+    self.mana, self.energy, self.rage = BuildMana(view), BuildEnergy(view), BuildRage(view)
     self.mana:Hide()
     self.energy:Hide()
+    self.rage:Hide()
     self.sinceMana, self.sinceRegen, self.sinceEnergy = MANA_EVERY, REGEN_EVERY, ENERGY_EVERY
     view:SetScript("OnUpdate", function(_, elapsed)
         local ok, problem = pcall(M.Tick, M, elapsed)
@@ -294,23 +317,28 @@ function M:Place()
     self.view:SetPoint("TOP", UIParent, "CENTER", self.db.x, self.db.y)
 end
 
--- Quelles sections montrer, et où : la première en haut, la suivante dessous. Pendant le déplacement des
--- cadres, un personnage sans mana ni énergie voit la barre de mana, vide, pour savoir où elle sera.
--- Rend le mana maximum et l'énergie maximum (rien pour une ressource que le personnage n'a pas).
+-- Quelles sections montrer, et où : la première en haut, la suivante dessous (l'énergie ou la rage, jamais
+-- les deux : c'est la ressource affichée). Pendant le déplacement des cadres, un personnage sans aucune des
+-- trois voit la barre de mana, vide, pour savoir où elle sera.
+-- Rend les maximums du mana, de l'énergie et de la rage (rien pour une ressource que le personnage n'a pas).
 function M:Layout()
-    local maxMana, maxEnergy = MaxMana(), MaxEnergy()
-    local showMana = maxMana ~= nil or (self.unlocked == true and maxEnergy == nil)
-    local showEnergy = maxEnergy ~= nil
-    if showMana ~= self.manaShown or showEnergy ~= self.energyShown then
-        self.manaShown, self.energyShown = showMana, showEnergy
+    local maxMana, maxEnergy, maxRage = MaxMana(), MaxEnergy(), MaxRage()
+    local showMana = maxMana ~= nil or (self.unlocked == true and maxEnergy == nil and maxRage == nil)
+    local showEnergy, showRage = maxEnergy ~= nil, maxRage ~= nil
+    if showMana ~= self.manaShown or showEnergy ~= self.energyShown or showRage ~= self.rageShown then
+        self.manaShown, self.energyShown, self.rageShown = showMana, showEnergy, showRage
+        local below = showMana and -(BAR_HEIGHT + STACK_GAP) or 0
         self.mana:SetShown(showMana)
         self.mana:ClearAllPoints()
         self.mana:SetPoint("TOP", self.view, "TOP", 0, 0)
         self.energy:SetShown(showEnergy)
         self.energy:ClearAllPoints()
-        self.energy:SetPoint("TOP", self.view, "TOP", 0, showMana and -(BAR_HEIGHT + STACK_GAP) or 0)
+        self.energy:SetPoint("TOP", self.view, "TOP", 0, below)
+        self.rage:SetShown(showRage)
+        self.rage:ClearAllPoints()
+        self.rage:SetPoint("TOP", self.view, "TOP", 0, below)
     end
-    return maxMana, maxEnergy
+    return maxMana, maxEnergy, maxRage
 end
 
 -- Affichage -----------------------------------------------------------------------------
@@ -340,18 +368,27 @@ function M:ShowRegen(inRule)
     regen:SetTextColor(color[1], color[2], color[3])
 end
 
--- Masquées ou non, l'énergie et les points de combo ne servent qu'aux barres et au texte.
+-- Remplit une section simple. Masquée ou non, la valeur ne sert qu'à la barre et au texte.
+local function Fill(section, value, max)
+    section.bar:SetMinMaxValues(0, max)
+    if not (EASE and pcall(section.bar.SetValue, section.bar, value, EASE)) then
+        pcall(section.bar.SetValue, section.bar, value)
+    end
+    if not pcall(section.text.SetFormattedText, section.text, "%d / %d", value, max) then section.text:SetText("") end
+end
+
+-- Les points de combo, comme l'énergie, ne servent qu'aux barres.
 function M:ShowEnergy(max)
     local section = self.energy
-    local energy, points = UnitPower("player", ENERGY), UnitPower("player", COMBO)
-    section.bar:SetMinMaxValues(0, max)
-    if not (EASE and pcall(section.bar.SetValue, section.bar, energy, EASE)) then
-        pcall(section.bar.SetValue, section.bar, energy)
-    end
-    if not pcall(section.text.SetFormattedText, section.text, "%d / %d", energy, max) then section.text:SetText("") end
+    Fill(section, UnitPower("player", ENERGY), max)
+    local points = UnitPower("player", COMBO)
     for _, pip in ipairs(section.pips) do
         if not pcall(pip.SetValue, pip, points) then pip:SetValue(0) end
     end
+end
+
+function M:ShowRage(max)
+    Fill(self.rage, UnitPower("player", RAGE), max)
 end
 
 -- Chaque image : le liseré et les secondes de la règle, qui sont nos propres nombres. Les ressources et la
@@ -371,8 +408,9 @@ function M:Tick(elapsed)
     self.sinceEnergy = self.sinceEnergy + elapsed
     if self.sinceEnergy >= ENERGY_EVERY then
         self.sinceEnergy = 0
-        local _, maxEnergy = self:Layout() -- un changement de forme ou de ressource se voit ici aussi
+        local _, maxEnergy, maxRage = self:Layout() -- un changement de forme ou de ressource se voit ici aussi
         if maxEnergy then self:ShowEnergy(maxEnergy) end
+        if maxRage then self:ShowRage(maxRage) end
     end
     self.sinceMana = self.sinceMana + elapsed
     if self.sinceMana >= MANA_EVERY then
@@ -445,8 +483,8 @@ ns.AddFrame({
 
 -- /ljw ressource      : état
 -- /ljw ressource test : joue la règle des cinq secondes sans rien lancer
--- /ljw ressource jeu  : cache ou non la barre de mana ou d'énergie du jeu sous le personnage
--- /ljw mana et /ljw energie, les noms d'avant le regroupement, font la même chose.
+-- /ljw ressource jeu  : cache ou non la barre de ressource du jeu sous le personnage
+-- /ljw mana, /ljw energie et /ljw rage font la même chose.
 function M:Command(arg)
     if arg == "test" then
         fsrUntil = GetTime() + FSR
@@ -458,17 +496,19 @@ function M:Command(arg)
             pcall(ApplyGameBars, false)
             pcall(ApplyGamePoints, false)
         end
-        return ns.Print("ressources : la barre de mana ou d'énergie du jeu sous le personnage est "
+        return ns.Print("ressources : la barre de mana, d'énergie ou de rage du jeu sous le personnage est "
             .. (self.db.hideGameBars and "cachée." or "laissée visible."))
     end
-    local maxMana, maxEnergy = MaxMana(), MaxEnergy()
+    local maxMana, maxEnergy, maxRage = MaxMana(), MaxEnergy(), MaxRage()
     ns.Print(("ressources : position x %d, y %d. /ljw ressource test | jeu"):format(self.db.x, self.db.y))
     print("  mana : " .. (maxMana and ("maximum %d ; règle des 5 s %s"):format(maxMana,
         fsrUntil > GetTime() and "en cours" or "inactive") or "ce personnage n'en a pas, barre cachée"))
     print("  énergie : " .. (maxEnergy and ("maximum %d, %d points de combo"):format(maxEnergy, POINTS)
         or "pas la ressource affichée de ce personnage, barre cachée"))
+    print("  rage : " .. (maxRage and ("maximum %d"):format(maxRage)
+        or "pas la ressource affichée de ce personnage, barre cachée"))
     local ok, personal = pcall(GameBar)
-    print(("  barre de mana ou d'énergie du jeu sous le personnage : %s, %s (celle du portrait n'est pas touchée)"):format(
+    print(("  barre de ressource du jeu sous le personnage : %s, %s (celle du portrait n'est pas touchée)"):format(
         self.db.hideGameBars and "à cacher" or "laissée visible", ok and personal and "trouvée" or "INTROUVABLE"))
     local found, points = pcall(GamePoints)
     local count = found and #points or 0
@@ -482,6 +522,7 @@ M.commands = {
     ressources = M.Command,
     mana = M.Command,
     energie = M.Command,
+    rage = M.Command,
     unlock = function(self) self:SetUnlocked(true) end,
     lock = function(self) self:SetUnlocked(false) end,
 }
