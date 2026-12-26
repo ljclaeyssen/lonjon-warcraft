@@ -565,7 +565,7 @@ local GROUPS = {
             pane:Note("Seuls les objets gris qui ont un prix de vente partent, dès qu'un marchand s'ouvre.")
         end },
         { title = "Favoris", module = "Favorites", text = "Des objets marqués, protégés de la vente et du désenchantement.", build = function(pane)
-            pane:Note("Alt + clic gauche sur un objet le marque ou le libère ; ou /ljw favori, la souris dessus.")
+            pane:Note("Alt + clic droit sur un objet le marque ou le libère ; ou /ljw favori, la souris dessus.")
             local function mark() return Db("Favorites").mark end
             pane:Check("Cadre et étoile sur l'icône des favoris dans les sacs", mark, Flip(mark, "favori", "marque"))
             local function lock() return Db("Favorites").lock end

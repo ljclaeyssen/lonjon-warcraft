@@ -5,10 +5,14 @@
 -- pas un exemplaire. Consigne de LJ : rien qui dépende de Baganator, que ce soit générique. Tout passe donc
 -- par le jeu lui-même et vaut pour n'importe quels sacs.
 --
--- Marquer : Alt + clic gauche sur l'objet, où qu'il soit (sacs, fiche du personnage), ou /ljw favori avec
--- la souris dessus. L'objet marqué est celui que montre l'infobulle du jeu au moment du clic. Le clic gauche
--- a été préféré au droit : un clic droit modifié qui serait quand même pris pour une utilisation vendrait
--- l'objet chez un marchand.
+-- Marquer : Alt + clic droit sur l'objet, où qu'il soit (sacs, fiche du personnage), ou /ljw favori avec
+-- la souris dessus. L'objet marqué est celui que montre l'infobulle du jeu au moment du clic. C'était
+-- Alt + clic gauche jusqu'au 2026-12-26 (demande de LJ : « mets-le sur alt clic droit »). J'avais écarté le
+-- droit par crainte qu'un clic droit modifié soit quand même pris pour une utilisation, donc une vente chez
+-- un marchand. Deux choses en protègent : les boutons de sacs du jeu traitent un clic avec une touche
+-- enfoncée comme un clic modifié, pas comme une utilisation (non constaté sur ce client) ; et le geste est
+-- pris à l'appui du bouton, alors que le jeu n'agit qu'au relâchement : chez un marchand, l'objet tout juste
+-- marqué est donc déjà verrouillé, et celui qu'on démarque le reste jusqu'à la fermeture du marchand.
 --
 -- Montrer : une ligne dans l'infobulle, et sur l'icône dans les sacs un cadre cyan avec une étoile dans le
 -- coin (choix de LJ sur maquette, 2026-12-02 : « cadre et étoile »). Pour rester générique, les boutons de
@@ -203,12 +207,20 @@ local function Hovered()
     return ok and ItemID(link) or nil
 end
 
+-- À l'hôtel des ventes le geste est ignoré : Auctionator y donne déjà un sens à Alt + clic (droit pour
+-- acheter, gauche pour mettre en vente, lu dans les réglages de LJ), et il marquerait l'objet au passage.
+-- /ljw favori, la souris sur l'objet, y marche toujours.
+local function AtAuction()
+    local house = _G.AuctionHouseFrame or _G.AuctionFrame
+    return house ~= nil and house:IsShown()
+end
+
 -- Deux écoutes du même geste, selon ce que le client offre : tout clic de souris (GLOBAL_MOUSE_DOWN) ou, à
 -- défaut, les clics modifiés sur un objet (HandleModifiedItemClick). La seconde ne sert que si la première
 -- manque : l'une part à l'appui, l'autre au relâchement, et les deux ensemble basculeraient deux fois.
 local function OnModifiedItemClick(link)
-    if not (M.db and M.db.enabled) or M.clicks or not IsAltKeyDown() then return end
-    if GetMouseButtonClicked and GetMouseButtonClicked() ~= "LeftButton" then return end
+    if not (M.db and M.db.enabled) or M.clicks or not IsAltKeyDown() or AtAuction() then return end
+    if GetMouseButtonClicked and GetMouseButtonClicked() ~= "RightButton" then return end
     local id = ItemID(link)
     if id then M:Toggle(id) end
 end
@@ -307,7 +319,8 @@ end
 
 function M:OnEvent(event, button)
     if event == "GLOBAL_MOUSE_DOWN" then
-        if button ~= "LeftButton" or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() then return end
+        if button ~= "RightButton" or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() then return end
+        if AtAuction() then return end
         local id = Hovered()
         if id then self:Toggle(id) end
         return
@@ -329,7 +342,7 @@ function M:List()
     for id in pairs(self.db.items) do labels[#labels + 1] = ItemLabel(id) end
     table.sort(labels)
     if #labels == 0 then
-        return ns.Print("favoris : aucun. Alt + clic gauche sur un objet, ou /ljw favori avec la souris dessus.")
+        return ns.Print("favoris : aucun. Alt + clic droit sur un objet, ou /ljw favori avec la souris dessus.")
     end
     ns.Print(("favoris : %d objet%s protégé%s."):format(#labels, #labels > 1 and "s" or "", #labels > 1 and "s" or ""))
     for _, label in ipairs(labels) do print("  " .. label) end
@@ -343,7 +356,7 @@ function M:Status()
         self.db.mark and "affichés" or "masqués", self.buttonCount or 0, self.markCount or 0))
     print(("  rachat d'un favori vendu : %s ; dernier rachat : %s"):format(self.db.buyback and "en place" or "coupé",
         self.lastRescue or "aucun depuis le chargement"))
-    print(("  geste Alt + clic gauche : %s"):format(self.clicks and "tous les clics écoutés"
+    print(("  geste Alt + clic droit (ignoré à l'hôtel des ventes) : %s"):format(self.clicks and "tous les clics écoutés"
         or (self.hooked and "clics modifiés sur un objet seulement" or "PAS écouté, reste /ljw favori")))
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(DISENCHANT)
     print(("  sort surveillé : %s ; le client dit quel sort attend sa cible : %s"):format(name or "INCONNU (n° " .. DISENCHANT .. ")",

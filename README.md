@@ -39,7 +39,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - Cadres du joueur, de la cible, du focus et de la cible de la cible.
 - Micro-menu, barre des sacs, compteur de dégâts, infobulles, fenêtre de discussion.
 - **Camelote** : les objets gris vendus d'eux-mêmes dès qu'un marchand s'ouvre.
-- **Favoris** : des objets marqués d'un Alt + clic gauche (cadre et étoile sur l'icône), verrouillés chez un marchand et pendant un désenchantement, rachetés s'ils partent quand même.
+- **Favoris** : des objets marqués d'un Alt + clic droit (cadre et étoile sur l'icône), verrouillés chez un marchand et pendant un désenchantement, rachetés s'ils partent quand même.
 
 **Découverte**
 - **Livres de bibliothèque** : où ils sont, lesquels te manquent, à qui les rendre.
