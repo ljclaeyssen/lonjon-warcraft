@@ -63,7 +63,7 @@ Art.themes = {
         light = { 1, 0.95, 0.8 }, -- éclats, lueur du bord, particules, lueur de barre pleine
         legacy = true,
     },
-    WARRIOR = { dir = "warrior", hole = BAR_HOLE, crest = 87, rim = 46, side = 122, width = 230, fillAspect = 8, speed = 0.07,
+    WARRIOR = { dir = "warrior", hole = BAR_HOLE, crest = 38, rim = 66, side = 140, width = 230, fillAspect = 8, speed = 0.07,
         light = { 1, 0.62, 0.38 }, legacy = true },
     PALADIN = { dir = "paladin", hole = BAR_HOLE, crest = 70, rim = 30, side = 69, width = 230, fillAspect = 8, speed = 0.05,
         light = { 1, 0.86, 0.78 }, legacy = true },

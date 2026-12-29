@@ -25,6 +25,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
 - **Buffs reçus** : un son et une carte quand un buff arrive.
 - **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
+- **Barre de récolte** : une barre d'incantation peinte qui ne vient que pendant une récolte, avec un habillage par métier : plantes (feuilles et fleurs), minerai (roche et pépites), peaux (cuir et fourrure).
 - **IPS max. à Zul'Farrak** : dans ce donjon seulement, une petite fenêtre pour cocher ou décocher l'option graphique « IPS max. à l'avant-plan ».
 
 **Métiers**

@@ -42,6 +42,7 @@ local M = ns:NewModule("UnitFrames", {
     statusText = true, -- valeur et pour cent de vie toujours affichés (réglage « texte d'état » du jeu)
     painted = true,    -- cadre du joueur peint au thème de la classe, quand elle en a un ; sinon cadre neutre
     scale = 0.85,      -- taille du cadre du joueur (1 = le gabarit tel quel) ; la même pour toutes les classes
+    particles = true,  -- particules de lumière autour du portrait, à la couleur de la classe (cadre peint seulement)
 })
 
 local PANEL, NEUTRAL, CYAN, ROSE = Style.PANEL, Style.NEUTRAL, Style.GOOD, Style.BAD
@@ -436,6 +437,49 @@ end
 
 -- Cadre du joueur, façon cadre d'origine ------------------------------------------------------------
 
+-- Particules autour du portrait (idée de LJ, 2026-12-29 : « on peut voir pour faire des particules sur le
+-- portrait en plus »). Des points de lumière à la couleur du thème naissent sur l'anneau, tournent
+-- lentement autour de lui en s'en écartant, montent un peu et s'éteignent. Aucune du côté de la fenêtre,
+-- pour ne pas passer sur le nom. L'image est celle des particules des barres (mote.tga), teintée.
+-- Tout est exprimé en fraction du diamètre de l'anneau : elles suivent la taille du cadre.
+local MOTES = 10
+local MOTE_GAP = math.rad(55) -- demi-angle laissé libre vers la fenêtre, à droite de l'anneau
+
+local function SpawnMote(mote)
+    mote.age = 0
+    mote.life = 1.4 + math.random() * 1.6
+    mote.angle = MOTE_GAP + math.random() * (2 * math.pi - 2 * MOTE_GAP)
+    mote.turn = (math.random() - 0.5) * 0.9   -- radians par seconde, dans un sens ou dans l'autre
+    mote.start = 0.5 + math.random() * 0.12   -- sur la bande de l'anneau
+    mote.drift = 0.08 + math.random() * 0.18  -- ce dont elle s'écarte pendant sa vie
+    mote.rise = 0.05 + math.random() * 0.15   -- ce dont elle monte
+    mote.size = 0.07 + math.random() * 0.09
+    mote.peak = 0.35 + math.random() * 0.6
+end
+
+local function Sparkle(parts, elapsed)
+    local art = parts.art
+    local ring = Dims.ring
+    for _, mote in ipairs(art.motes) do
+        mote.age = mote.age + elapsed
+        if mote.age >= mote.life then
+            SpawnMote(mote)
+            mote.texture:SetSize(mote.size * ring, mote.size * ring)
+        end
+        if mote.age < 0 then
+            mote.texture:SetAlpha(0) -- pas encore née : les premières ne partent pas toutes ensemble
+        else
+            local along = mote.age / mote.life
+            local angle = mote.angle + mote.turn * mote.age
+            local radius = (mote.start + mote.drift * along) * ring
+            mote.texture:ClearAllPoints()
+            mote.texture:SetPoint("CENTER", art.portrait, "CENTER", math.cos(angle) * radius,
+                math.sin(angle) * radius + mote.rise * along * ring)
+            mote.texture:SetAlpha(mote.peak * math.sin(math.pi * along))
+        end
+    end
+end
+
 local FitName -- définie plus bas, avec les textes des cadres plats ; LegacyTexts s'en sert
 
 -- Les pièces du cadre du joueur, créées une fois. Elles sont posées sur `owner`, en arrière-plan : le fond
@@ -485,6 +529,24 @@ local function BuildLegacy(parts, owner)
     end
     art.pastille = Layer(-2)
     art.pastille:SetTexture(Art.dir .. "pastille.tga")
+
+    -- Les particules : au-dessus du cadre peint, sous les textes. Un petit cadre à nous les anime à chaque
+    -- image tant que le cadre du joueur est à l'écran ; à la première erreur il s'arrête, sans rien casser.
+    art.motes = {}
+    for index = 1, MOTES do
+        local texture = Layer(-1)
+        texture:SetTexture(Art.dir .. "mote.tga")
+        texture:SetBlendMode("ADD")
+        art.motes[index] = { texture = texture, age = -math.random() * 2.5, life = 0 }
+    end
+    art.driver = CreateFrame("Frame", nil, parts.frame)
+    art.driver:Hide()
+    ns.OnUpdate(art.driver, "UnitFrames : particules", function(self, elapsed)
+        local ok, problem = pcall(Sparkle, parts, elapsed)
+        if ok then return end
+        self:Hide()
+        Step(parts.label .. " : particules", error, problem)
+    end)
     parts.art = art
 end
 
@@ -597,6 +659,17 @@ local function DressLegacy(parts)
     if portraitStale then
         portraitStale = false
         SetPortraitTexture(art.portrait, parts.unit)
+    end
+    -- Les particules : avec le cadre peint seulement, à la couleur de son thème.
+    local sparkle = theme ~= nil and M.db.particles and true or false
+    if art.sparkle ~= sparkle or art.sparkleKey ~= key then
+        art.sparkle, art.sparkleKey = sparkle, key
+        local light = theme and theme.light or NEUTRAL_TINT
+        for _, mote in ipairs(art.motes) do
+            mote.texture:SetVertexColor(light[1], light[2], light[3])
+            mote.texture:SetShown(sparkle)
+        end
+        art.driver:SetShown(sparkle)
     end
 end
 
@@ -1050,6 +1123,7 @@ end
 -- /ljw cadres montants : valeur et pour cent de vie toujours affichés, ou réglage rendu au jeu.
 -- /ljw cadres peints   : cadre du joueur peint au thème de la classe, ou neutre ; mêmes dimensions.
 -- /ljw cadres taille <60-130> : taille du cadre du joueur, en pour cent.
+-- /ljw cadres particules : particules de lumière autour du portrait, ou non.
 function M:Status(arg)
     if arg == "montants" then return self:ToggleStatusText() end
     local size = arg:match("^taille%s*(%d*)$")
@@ -1060,6 +1134,11 @@ function M:Status(arg)
         end
         local scale = self:SetScale(tonumber(size))
         return ns.Print(("cadres : taille du cadre du joueur %d %%."):format(math.floor(scale * 100 + 0.5)))
+    end
+    if arg == "particules" then
+        self.db.particles = not self.db.particles
+        self:Refresh()
+        return ns.Print("cadres : particules autour du portrait " .. (self.db.particles and "allumées." or "éteintes."))
     end
     if arg == "peints" then
         self.db.painted = not self.db.painted

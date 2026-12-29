@@ -552,6 +552,8 @@ local GROUPS = {
             pane:Note("Ce réglage est celui du jeu (texte d'état) : il vaut pour tous les cadres.")
             local function painted() return Db("UnitFrames").painted end
             pane:Check("Cadre peint au thème de la classe (sinon neutre, mêmes dimensions)", painted, Flip(painted, "cadres", "peints"))
+            local function sparkle() return Db("UnitFrames").particles end
+            pane:Check("Particules de lumière autour du portrait (cadre peint)", sparkle, Flip(sparkle, "cadres", "particules"))
             pane:Slider("Taille de ton cadre", 60, 130, 5, function() return math.floor((Db("UnitFrames").scale or 1) * 100 + 0.5) end,
                 function(percent) Run("cadres", "taille " .. percent) end, function(percent) return percent .. " %" end)
             pane:Note("La cible et le focus gardent le cadre du jeu.")
@@ -599,6 +601,13 @@ local GROUPS = {
             pane:Note("Elle vient d'elle-même à l'arrivée dans le donjon. Un clic sur sa ligne coche ou décoche l'option "
                 .. "graphique « IPS max. à l'avant-plan » ; le curseur reste celui du jeu.", 2)
             pane:Action("Option du jeu", "basculer", function() Run("ips", "bascule") end)
+        end },
+        { title = "Barre de récolte", module = "Gather", text = "Une barre d'incantation peinte, quand tu cueilles, mines ou dépèces.", build = function(pane)
+            pane:Note("Elle vient pendant la récolte, avec un habillage par métier, et s'efface quand c'est pris. Ta barre "
+                .. "d'incantation habituelle n'est pas touchée. Pour la déplacer : /ljw unlock.", 2)
+            pane:Action("Cueillette d'essai", "lancer", function() Run("cueillette", "test") end)
+            pane:Action("Minage d'essai", "lancer", function() Run("cueillette", "test minage") end)
+            pane:Action("Dépeçage d'essai", "lancer", function() Run("cueillette", "test depecage") end)
         end },
     } },
     { name = "découverte", entries = {
