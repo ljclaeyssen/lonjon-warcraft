@@ -33,6 +33,7 @@ Modules\Bolts.lua
 Modules\Costs.lua
 Modules\Skins.lua
 Modules\CraftTimer.lua
+Modules\ResourceArt.lua
 Modules\Resources.lua
 Modules\Litany.lua
 Modules\Flight.lua

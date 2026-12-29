@@ -67,7 +67,7 @@ function M:Build()
     local bar = CreateFrame("Frame", nil, view)
     bar:SetSize(WIDTH, BAR_HEIGHT)
     bar:SetPoint("CENTER", face.rule, "CENTER", 0, 0)
-    view:SetScript("OnUpdate", function()
+    ns.OnUpdate(view, "CraftTimer : image", function()
         if job then M:Render() end
     end)
     self.view, self.face, self.bar, self.tracks, self.fills = view, face, bar, {}, {}
@@ -221,7 +221,7 @@ function M:Begin(new)
         for _, event in ipairs(EVENTS) do self:RegisterUnitEvent(event, "player") end
         self:RegisterEvent("UPDATE_TRADESKILL_CAST_STOPPED")
         -- Filet de sécurité : si plus rien n'arrive bien après la durée d'une fabrication, on range.
-        self.watch = C_Timer.NewTicker(1, function()
+        self.watch = ns.Ticker("CraftTimer : battement 1", 1, function()
             if job and not job.test and GetTime() > job.touched + job.cast + job.pause + STALE then M:Stop() end
         end)
     end

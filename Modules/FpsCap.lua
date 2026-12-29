@@ -197,7 +197,7 @@ function M:OnEnable()
     self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     -- L'option a pu changer dans les options du jeu : relue tant que la fenêtre est à l'écran.
     if not self.beat then
-        self.beat = C_Timer.NewTicker(EVERY, function()
+        self.beat = ns.Ticker("FpsCap : battement EVERY", EVERY, function()
             if M.tracker and M.tracker:IsShown() and not M.unlocked then M:Refresh() end
         end)
     end

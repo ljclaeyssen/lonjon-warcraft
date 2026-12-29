@@ -48,6 +48,9 @@ local SAME_CLICK = 0.3                  -- un clic vu par deux écoutes ne bascu
 local RETRY, MAX_TRIES = 2, 3           -- rachat : secondes entre deux essais, essais par objet et par visite
 local CYAN = Style.GOOD
 local DISCOVER_EVERY = 2                -- secondes entre deux recherches de nouveaux boutons de sacs
+local MARK_EVERY = 0.4                  -- secondes entre deux mises à jour des marques sur les icônes
+local SLICE = 2000                      -- cadres du jeu lus par tour, au plus : un passage complet s'étale
+local IDLE_EVERY = 2                    -- secondes entre deux regards quand il n'y a rien à suivre
 local EDGE, STAR_SIZE = 2, 14           -- épaisseur du cadre, côté de l'étoile
 local STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcons" -- planche des marques de raid ; l'étoile est la première
 local STAR_COORDS = { 0, 0.25, 0, 0.25 }
@@ -134,6 +137,7 @@ local function UnlockAll()
 end
 
 -- Met les verrous en accord avec la situation ; appelé à intervalles et sur les événements.
+-- Rend vrai tant qu'il y a un risque à suivre (marchand ouvert, désenchantement en attente).
 function M:Guard()
     local risk = self.db.lock and (AtMerchant() or Disenchanting())
     if risk then
@@ -144,6 +148,7 @@ function M:Guard()
         if not ok then self.lastError = tostring(problem) end
         self.heldCount = 0
     end
+    return risk and true or false
 end
 
 -- Rachat ------------------------------------------------------------------------------------
@@ -193,7 +198,7 @@ function M:Toggle(id)
         ns.Print(("favori : %s est protégé de la vente et du désenchantement."):format(ItemLabel(id)))
     end
     self:Guard()
-    self:Marks()
+    self:Marks(true)
 end
 
 -- L'objet que montre l'infobulle du jeu, là, maintenant : son numéro, ou rien.
@@ -230,21 +235,45 @@ end
 local buttons = setmetatable({}, { __mode = "k" }) -- [bouton de sac] = true
 local marks = setmetatable({}, { __mode = "k" })   -- [bouton de sac] = notre cadre posé dessus
 
--- Cherche parmi tous les cadres du jeu ceux qui sont des boutons de sacs. Un cadre interdit ne se lit pas.
-local function Discover()
-    local found = 0
-    local frame = EnumerateFrames()
-    while frame do
-        if buttons[frame] then
-            found = found + 1
-        elseif not (frame.IsForbidden and frame:IsForbidden())
+-- Cherche parmi les cadres du jeu ceux qui sont des boutons de sacs. Un cadre interdit ne se lit pas.
+-- Le parcours de tous les cadres est lourd (des dizaines de milliers avec les addons de LJ) : refait toutes
+-- les deux secondes, c'était le plus gros poste de l'addon (LJ, 2026-12-29 : « l'addon pompe pas mal »).
+-- Le jeu range ses cadres à la suite, dans l'ordre de leur création, et n'en détruit pas : après un premier
+-- passage complet, on ne lit donc que ceux créés depuis le dernier vu. `whole` : repartir du début, par
+-- précaution, aux moments où des sacs s'ouvrent pour la première fois (connexion, marchand, banque).
+-- Un passage complet d'une traite prenait encore 18,6 ms, plus d'une image (mesure de LJ par /ljw charge,
+-- 2026-12-29) : il est donc étalé, SLICE cadres par tour. Rend le nombre de boutons connus, et vrai s'il
+-- reste des cadres à lire.
+local cursor, known = nil, 0
+
+-- Un bouton de sac qui apparaît réveille la veille tout de suite (voir le battement, en bas du fichier).
+local function Wake()
+    M.awake = true
+end
+
+local function Discover(whole)
+    if whole then cursor = nil end
+    local frame = EnumerateFrames(cursor)
+    local left = SLICE
+    while frame and left > 0 do
+        if not buttons[frame] and not (frame.IsForbidden and frame:IsForbidden())
             and type(frame.GetBagID) == "function" and type(frame.GetID) == "function" then
             buttons[frame] = true
-            found = found + 1
+            known = known + 1
+            if not InCombatLockdown() then pcall(frame.HookScript, frame, "OnShow", Wake) end
         end
+        cursor = frame
         frame = EnumerateFrames(frame)
+        left = left - 1
     end
-    return found
+    return known, frame ~= nil
+end
+
+-- Le numéro de l'objet d'un emplacement, sans créer de table quand le client le permet.
+local function ItemAt(bag, slot)
+    if C_Container.GetContainerItemID then return C_Container.GetContainerItemID(bag, slot) end
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    return info and info.itemID or nil
 end
 
 -- Notre marque sur un bouton : un cadre cyan au bord de l'icône, l'étoile à cheval sur le coin haut gauche.
@@ -269,21 +298,22 @@ local function NewMark(button)
     return mark
 end
 
--- Le bouton montre-t-il un favori, là, maintenant ?
+-- Le bouton, visible, montre-t-il un favori, là, maintenant ?
 local function ShowsFavorite(button)
-    if not button:IsVisible() then return false end
     local ok, bag = pcall(button.GetBagID, button)
     local slot = button:GetID()
     if not ok or type(bag) ~= "number" or type(slot) ~= "number" or slot < 1 then return false end
-    local info = C_Container.GetContainerItemInfo(bag, slot)
-    return info ~= nil and ns.Favorites.Has(info.itemID)
+    return ns.Favorites.Has(ItemAt(bag, slot))
 end
 
 -- Met chaque marque en accord avec ce que son bouton montre. Une marque ne se crée pas en combat.
+-- Rend le nombre de marques montrées, et le nombre de boutons de sacs à l'écran.
 local function RefreshMarks(wanted)
-    local shown = 0
+    local shown, visible = 0, 0
     for button in pairs(buttons) do
-        local show = wanted and ShowsFavorite(button)
+        local seen = button:IsVisible()
+        if seen then visible = visible + 1 end
+        local show = wanted and seen and ShowsFavorite(button)
         local mark = marks[button]
         if show and not mark and not InCombatLockdown() then
             mark = NewMark(button)
@@ -292,18 +322,39 @@ local function RefreshMarks(wanted)
         if mark then mark:SetShown(show) end
         if show and mark then shown = shown + 1 end
     end
-    return shown
+    return shown, visible
 end
 
-function M:Marks()
-    local now = GetTime()
-    if self.db.mark and now >= (self.discoverAt or 0) then
-        self.discoverAt = now + DISCOVER_EVERY
-        local ok, found = pcall(Discover)
+-- `now` : tout de suite, sans attendre le prochain tour (un objet vient d'être marqué ou libéré).
+function M:Marks(now)
+    local time = GetTime()
+    if self.db.mark and (self.rescan or time >= (self.discoverAt or 0)) then
+        local ok, found, more = pcall(Discover, self.rescan)
+        self.rescan = false
+        -- Passage inachevé : la suite au tour d'après ; sinon, on ne revient que dans deux secondes.
+        self.discoverAt = (ok and more) and 0 or time + DISCOVER_EVERY
+        self.sweeping = ok and more or false
         if ok then self.buttonCount = found else self.lastError = tostring(found) end
     end
-    local ok, shown = pcall(RefreshMarks, self.db.mark)
-    if ok then self.markCount = shown else self.lastError = tostring(shown) end
+    if not now and time < (self.marksAt or 0) then return end
+    self.marksAt = time + MARK_EVERY
+    local ok, shown, visible = pcall(RefreshMarks, self.db.mark)
+    if ok then self.markCount, self.visibleCount = shown, visible else self.lastError = tostring(shown) end
+end
+
+-- La veille. Demande de LJ (2026-12-29) : « pourquoi favoris tourne même quand le sac est fermé ? ».
+-- Elle n'a rien à suivre tant qu'aucun bouton de sac n'est à l'écran et qu'il n'y a ni marchand ni
+-- désenchantement : elle dort alors, avec un seul regard toutes les deux secondes (les boutons d'un addon
+-- de sacs naissent sans prévenir, il faut bien les trouver). Elle se réveille tout de suite quand un bouton
+-- connu apparaît (Wake), sur un événement de sacs ou de marchand, et reste éveillée tant que des sacs sont
+-- ouverts, qu'un risque dure ou qu'un passage complet est en cours.
+function M:Watch()
+    local now = GetTime()
+    if not self.awake and now < (self.lookAt or 0) then return end
+    self.lookAt = now + IDLE_EVERY
+    local risk = self:Guard()
+    self:Marks()
+    self.awake = risk or self.sweeping == true or (self.db.mark and (self.visibleCount or 0) > 0) or false
 end
 
 -- Infobulle -----------------------------------------------------------------------------------
@@ -324,7 +375,11 @@ function M:OnEvent(event, button)
         local id = Hovered()
         if id then self:Toggle(id) end
         return
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "BANKFRAME_OPENED" then
+        self.rescan, self.awake = true, true -- des sacs peuvent s'ouvrir pour la première fois : un passage complet
+        return
     elseif event == "MERCHANT_SHOW" then
+        self.rescan = true
         wipe(tries)
         local ok, counts = pcall(InBuyback)
         baseline = ok and counts or {}
@@ -333,6 +388,7 @@ function M:OnEvent(event, button)
         if not ok then self.lastError = tostring(problem) end
     end
     self:Guard()
+    self.awake = true -- un tour de veille, qui se rendort s'il n'y a rien à suivre
 end
 
 -- Commande ----------------------------------------------------------------------------------
@@ -356,6 +412,8 @@ function M:Status()
         self.db.mark and "affichés" or "masqués", self.buttonCount or 0, self.markCount or 0))
     print(("  rachat d'un favori vendu : %s ; dernier rachat : %s"):format(self.db.buyback and "en place" or "coupé",
         self.lastRescue or "aucun depuis le chargement"))
+    print("  veille : " .. (self.awake and "éveillée (sacs ouverts, marchand, désenchantement ou passage en cours)"
+        or "en sommeil, un regard toutes les deux secondes"))
     print(("  geste Alt + clic droit (ignoré à l'hôtel des ventes) : %s"):format(self.clicks and "tous les clics écoutés"
         or (self.hooked and "clics modifiés sur un objet seulement" or "PAS écouté, reste /ljw favori")))
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(DISENCHANT)
@@ -385,8 +443,8 @@ function M:Command(arg)
         return ns.Print("favoris : verrou chez le marchand et pendant un désenchantement " .. (self.db.lock and "en place." or "coupé."))
     elseif arg == "marque" then
         self.db.mark = not self.db.mark
-        self.discoverAt = 0
-        self:Marks()
+        self.rescan = true
+        self:Marks(true)
         return ns.Print("favoris : cadre et étoile sur l'icône " .. (self.db.mark and "affichés." or "masqués."))
     elseif arg == "rachat" then
         self.db.buyback = not self.db.buyback
@@ -413,15 +471,15 @@ function M:OnEnable()
     end
     self.clicks = self:RegisterEvent("GLOBAL_MOUSE_DOWN")
     self:RegisterEvent("MERCHANT_SHOW")
+    self:RegisterEvent("PLAYER_ENTERING_WORLD")
+    self:RegisterEvent("BANKFRAME_OPENED")
     self:RegisterEvent("MERCHANT_CLOSED")
     self:RegisterEvent("MERCHANT_UPDATE")
     self:RegisterEvent("BAG_UPDATE_DELAYED")
     self:RegisterEvent("CURRENT_SPELL_CAST_CHANGED")
     if not self.watch then
-        self.watch = C_Timer.NewTicker(WATCH_EVERY, function()
-            if not M.db.enabled then return end
-            M:Guard()
-            M:Marks()
+        self.watch = ns.Ticker("Favorites : battement WATCH_EVERY", WATCH_EVERY, function()
+            if M.db.enabled then M:Watch() end
         end)
     end
 end

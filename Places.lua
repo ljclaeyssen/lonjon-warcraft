@@ -178,7 +178,7 @@ function Places.AddPins(collect)
     if driver then return end
     driver = CreateFrame("Frame")
     local waited = 0
-    driver:SetScript("OnUpdate", function(_, elapsed)
+    ns.OnUpdate(driver, "Places : épingles de la carte", function(_, elapsed)
         waited = waited + elapsed
         if waited < PIN_EVERY then return end
         waited = 0

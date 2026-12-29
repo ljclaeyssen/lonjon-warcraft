@@ -270,7 +270,7 @@ end
 function M:OnEnable()
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     if not self.beat then
-        self.beat = C_Timer.NewTicker(BEAT, function() M:Refresh() end)
+        self.beat = ns.Ticker("Meter : battement BEAT", BEAT, function() M:Refresh() end)
     end
     if #windows > 0 then ns.Print("compteur : rhabillage réactivé ; un /reload remet tout d'aplomb.") end
 end

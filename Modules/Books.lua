@@ -290,7 +290,7 @@ end
 
 function M:OnMoving(moving)
     if moving and #targets > 0 then
-        if not ticker then ticker = C_Timer.NewTicker(1, function() pcall(CheckNearby) end) end
+        if not ticker then ticker = ns.Ticker("Books : battement 1", 1, function() pcall(CheckNearby) end) end
     else
         StopTicker()
         pcall(CheckNearby)

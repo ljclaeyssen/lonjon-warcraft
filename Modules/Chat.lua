@@ -279,7 +279,7 @@ function M:OnEnable()
     Step("heure", self.ApplyTimestamps, self)
     self:Skin()
     if not self.watch then
-        self.watch = C_Timer.NewTicker(WATCH_EVERY, function()
+        self.watch = ns.Ticker("Chat : battement WATCH_EVERY", WATCH_EVERY, function()
             if M.db.enabled then M:Watch() end
         end)
     end

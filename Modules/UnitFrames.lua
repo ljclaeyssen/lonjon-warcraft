@@ -21,12 +21,27 @@
 -- Structure relevée le 2026-11-29 (/ljw releve playerframe,targetframe,petframe,focusframe,...).
 -- Chaque étape est tentée à part et notée : /ljw cadres dit lesquelles ont échoué.
 -- Un rhabillage ne se défait pas à chaud : après /ljw unitframes off, il faut un /reload.
+--
+-- Cadre du joueur, façon cadre d'origine (choix de LJ, 2026-12-29, après un premier cadre compact peint
+-- vu tourner en jeu le même jour) : un anneau à gauche avec le portrait du jeu, une fenêtre à droite avec
+-- le nom sur un bandeau, la vie et la ressource ; le niveau dans une pastille au bas de l'anneau. Le cadre
+-- est peint au thème de la classe du personnage (Modules/ResourceArt.lua), ou neutre, à notre style, pour
+-- une classe sans thème. Dans les deux cas le gabarit est le même (Art.legacy) : LJ veut des cadres aux
+-- mêmes dimensions d'une classe à l'autre, pour ne pas défaire ses réglages d'interface.
+-- La cible, le focus et leurs cibles ne sont plus rhabillés : LJ leur rend le cadre du jeu, « on avisera
+-- plus tard ». Leur code reste ici (TargetParts), sans être appelé. Le familier garde son petit cadre plat.
+-- Tout est en textures sur le cadre qui porte le nom, sous les textes ; la vie peinte est découverte par un
+-- masque accroché à la texture de notre barre invisible (vu tourner). Jamais essayé sur ce client à
+-- l'écriture : SetPortraitTexture sur une image à nous, et remontrer les dégâts reçus et le repos du jeu.
 local _, ns = ...
 
 local Style = ns.Style
+local Art = ns.ResourceArt
 
 local M = ns:NewModule("UnitFrames", {
     statusText = true, -- valeur et pour cent de vie toujours affichés (réglage « texte d'état » du jeu)
+    painted = true,    -- cadre du joueur peint au thème de la classe, quand elle en a un ; sinon cadre neutre
+    scale = 0.85,      -- taille du cadre du joueur (1 = le gabarit tel quel) ; la même pour toutes les classes
 })
 
 local PANEL, NEUTRAL, CYAN, ROSE = Style.PANEL, Style.NEUTRAL, Style.GOOD, Style.BAD
@@ -52,6 +67,35 @@ local PULSE = 0.05                 -- vie et ressource passées à nos barres
 local TAGS = { elite = "+", rareelite = "r+", rare = "r", worldboss = "boss" } -- collé au niveau : « 25+ »
 local SIDES = { { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
     { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }
+
+local Legacy = Art and Art.legacy  -- le gabarit du cadre du joueur, commun à toutes les classes
+-- Cadre du joueur : polices des trois rangées ; les hauteurs viennent du gabarit.
+local LEGACY_ON = Legacy ~= nil
+local LEGACY_FONTS = { name = 10, value = 10, level = 9 } -- à la taille 100 %
+local LEGACY_KIT = { name = 10, min = 8, value = 10, level = 9, room = 0 }
+local SCALE_LOW, SCALE_HIGH = 0.6, 1.3
+local TUCK = 3                     -- le contenu passe de 3 sous le bord du cadre peint
+
+-- Le gabarit à la taille choisie (demande de LJ, 2026-12-29 : « c'est vrai qu'il est massif »). La taille
+-- vaut pour toutes les classes : les cadres gardent tous les mêmes dimensions, quelle qu'elle soit.
+local Dims = Legacy
+
+local function Resize(scale)
+    if not Legacy then return end
+    Dims = {}
+    for key, value in pairs(Legacy) do
+        Dims[key] = type(value) == "number" and value * scale or value
+    end
+    for key, size in pairs(LEGACY_FONTS) do
+        LEGACY_KIT[key] = math.max(7, math.floor(size * scale + 0.5))
+    end
+    LEGACY_KIT.min = math.max(6, LEGACY_KIT.name - 2)
+end
+local BAND = { 0.055, 0.047, 0.047 } -- le bandeau derrière le nom
+local FILL_ASPECT = 8              -- largeur sur hauteur de l'image du remplissage peint
+local FLOW = 0.03                  -- défilement du remplissage peint, en largeurs d'image par seconde
+local HOT_TINT = { 1, 0.7, 0.76 }  -- teinte du cadre peint du joueur en combat
+local NEUTRAL_TINT = { 1, 1, 1 }   -- hors combat : l'image telle quelle
 
 local records = {} -- un par cadre rhabillé
 
@@ -292,13 +336,15 @@ local function PlayerParts()
     local health, power = main.HealthBarsContainer, main.ManaBarArea and main.ManaBarArea.ManaBar
     contextual = contextual or {}
     return {
-        unit = "player", frame = frame, origin = container, big = true,
+        unit = "player", frame = frame, origin = container, big = true, legacy = LEGACY_ON,
         portrait = container.PlayerPortrait,
-        -- Sans portrait, ce qui s'y posait n'a plus sa place : dégâts reçus, épées du combat (le filet du
-        -- cadre passe déjà au rose), « zzz » du repos, cercle du niveau.
+        -- Le portrait du jeu reste caché : le nôtre est dans l'anneau. Les dégâts reçus et le « zzz » du
+        -- repos ne sont plus cachés, ils sont reposés sur l'anneau (LegacyTexts). Restent cachés : le halo
+        -- du jeu (il a la forme de son propre cadre), les épées du combat, le cercle du niveau.
+        hit = main.HitIndicator, rest = contextual.PlayerRestLoop,
         hide = HealthFrames(Hidden(List(container.FrameTexture, container.VehicleFrameTexture, container.AlternatePowerFrameTexture,
-            container.FrameFlash, main.StatusTexture, main.LevelBackgroundCircle, main.HitIndicator,
-            contextual.PlayerPortraitCornerIcon, contextual.AttackIcon, contextual.PlayerRestLoop),
+            container.FrameFlash, main.StatusTexture, main.LevelBackgroundCircle,
+            contextual.PlayerPortraitCornerIcon, contextual.AttackIcon),
             container.PlayerPortrait, power, health.HealthBar), health),
         name = PlayerName, level = PlayerLevelText, labels = main,
         badges = List(main.PvpBackgroundIcon, contextual.PVPIcon),
@@ -388,6 +434,180 @@ local function Driver(parent, owner, kind)
     return { bar = bar, kind = kind, back = back, fill = fill }
 end
 
+-- Cadre du joueur, façon cadre d'origine ------------------------------------------------------------
+
+local FitName -- définie plus bas, avec les textes des cadres plats ; LegacyTexts s'en sert
+
+-- Les pièces du cadre du joueur, créées une fois. Elles sont posées sur `owner`, en arrière-plan : le fond
+-- et le portrait dessous, le bandeau du nom et les remplissages, le cadre par-dessus, la pastille du niveau
+-- au-dessus du cadre, le tout sous les textes. Le cadre et ses deux masques (l'anneau, la fenêtre) sont
+-- choisis dans DressLegacy : ceux du thème de la classe, ou le cadre neutre.
+local function BuildLegacy(parts, owner)
+    local health, power = parts.bars[1], parts.bars[2]
+    local _, class = UnitClass("player")
+    local theme = Art.For(class)
+    local art = { theme = theme and theme.legacy and theme or nil, offset = 0 }
+    local function Layer(sublevel)
+        local texture = owner:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+        texture:Hide()
+        return texture
+    end
+    art.frame = Layer(-3)
+    art.ringMask, art.windowMask = owner:CreateMaskTexture(), owner:CreateMaskTexture()
+    art.ringMask:SetAllPoints(art.frame)
+    art.windowMask:SetAllPoints(art.frame)
+
+    art.portrait = Layer(-7) -- une image à nous, que le jeu remplit du portrait du personnage
+    art.portrait:AddMaskTexture(art.ringMask)
+    art.back = Layer(-7)
+    art.back:AddMaskTexture(art.windowMask)
+    art.band = Layer(-6)     -- le bandeau sombre derrière le nom
+    art.band:SetColorTexture(BAND[1], BAND[2], BAND[3], 1)
+    art.band:AddMaskTexture(art.windowMask)
+
+    -- La vie peinte : l'image entière, découverte par un masque qui suit le remplissage de notre barre.
+    -- Le masque part un peu à gauche de la fenêtre, pour n'avoir jamais une largeur nulle.
+    local extent = health.bar:GetStatusBarTexture()
+    art.fill = Layer(-5)
+    art.fill:SetPoint("TOPLEFT", health.bar, "TOPLEFT", -TUCK, 0)
+    art.fill:SetPoint("BOTTOMRIGHT", health.bar, "BOTTOMRIGHT", TUCK, 0)
+    art.fill:AddMaskTexture(art.windowMask)
+    art.progress = owner:CreateMaskTexture()
+    art.progress:SetTexture(Style.WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    art.progress:SetPoint("TOPLEFT", health.bar, "TOPLEFT", -(TUCK + 1), 0)
+    art.progress:SetPoint("BOTTOMRIGHT", extent, "BOTTOMRIGHT", 0, 0)
+    art.fill:AddMaskTexture(art.progress)
+
+    -- Nos aplats restent dans la fenêtre ; leurs voiles de fond n'ont plus lieu d'être.
+    for _, entry in ipairs({ health, power }) do
+        entry.fill:AddMaskTexture(art.windowMask)
+        entry.back:SetAlpha(0)
+    end
+    art.pastille = Layer(-2)
+    art.pastille:SetTexture(Art.dir .. "pastille.tga")
+    parts.art = art
+end
+
+-- La place de la fenêtre, depuis le coin de `origin` : `slot` désigne le coin de l'ouverture de l'anneau.
+local function LegacyWindow(parts)
+    local slot = parts.slot
+    return slot.x + Dims.windowLeft - Dims.ringLeft, slot.y - (Dims.windowTop - Dims.ringTop)
+end
+
+-- Nos deux barres dans la fenêtre : sous le bandeau du nom, la vie, puis la ressource.
+local function LegacyBars(parts)
+    if parts.placed or #parts.bars < 2 then return end
+    parts.placed = true
+    local x, y = LegacyWindow(parts)
+    local health, power = parts.bars[1].bar, parts.bars[2].bar
+    health:ClearAllPoints()
+    health:SetPoint("TOPLEFT", parts.origin, "TOPLEFT", x, y - Dims.name - Dims.line)
+    health:SetSize(Dims.windowWidth, Dims.health)
+    power:ClearAllPoints()
+    power:SetPoint("TOPLEFT", parts.origin, "TOPLEFT", x, y - Dims.name - Dims.health - 2 * Dims.line)
+    power:SetSize(Dims.windowWidth, Dims.power)
+end
+
+-- Les pièces peintes, posées une fois l'emprise mesurée. Le panneau sombre des cadres plats devient un
+-- simple point d'accroche invisible, à la place de la fenêtre.
+local function PlaceLegacy(parts)
+    local art = parts.art
+    if not art or art.placed then return end
+    art.placed = true
+    local slot, origin = parts.slot, parts.origin
+    local x, y = LegacyWindow(parts)
+    local function Put(texture, left, top, width, height)
+        texture:ClearAllPoints()
+        texture:SetPoint("TOPLEFT", origin, "TOPLEFT", left, top)
+        texture:SetSize(width, height)
+    end
+    Put(art.frame, slot.x - Dims.ringLeft, slot.y + Dims.ringTop, Dims.width, Dims.height)
+    Put(art.portrait, slot.x - TUCK, slot.y + TUCK, Dims.ring + 2 * TUCK, Dims.ring + 2 * TUCK)
+    Put(art.back, x - TUCK, y + TUCK, Dims.windowWidth + 2 * TUCK, Dims.windowHeight + 2 * TUCK)
+    Put(art.band, x - TUCK, y + TUCK, Dims.windowWidth + 2 * TUCK, Dims.name + TUCK)
+    art.pastille:ClearAllPoints()
+    art.pastille:SetPoint("CENTER", origin, "TOPLEFT", slot.x + Dims.ring / 2 - Dims.pastilleOut, slot.y - Dims.ring / 2 - Dims.pastilleOut)
+    art.pastille:SetSize(Dims.pastille, Dims.pastille)
+    art.repeats = (Dims.windowWidth + 2 * TUCK) / (Dims.health * FILL_ASPECT)
+    if parts.box then
+        Put(parts.box, x, y, Dims.windowWidth, Dims.windowHeight)
+        parts.box:SetAlpha(0)
+        parts.box:Show()
+    end
+end
+
+-- Les textes : le nom au milieu de son bandeau, « valeur | pour cent » au milieu de la vie, le niveau dans
+-- sa pastille. Les dégâts reçus et le repos sont ceux du jeu, reposés sur l'anneau ; ce sont des cadres du
+-- jeu, on ne les déplace que hors combat.
+local function LegacyTexts(parts)
+    local art, bar = parts.art, parts.anchor
+    if not (art and art.placed and bar) then return end
+    if parts.name then
+        Pin(parts.name, "CENTER", bar, "TOP", 0, Dims.line + Dims.name / 2)
+        FitName(parts, Dims.windowWidth - 2 * INSET)
+    end
+    local texts, sep = parts.healthTexts, parts.sep
+    for _, text in ipairs(texts.solo) do Pin(text, "CENTER", bar, "CENTER", 0, 0) end
+    if texts.value and texts.percent and sep then
+        Pin(sep, "CENTER", bar, "CENTER", 0, 0)
+        Pin(texts.value, "RIGHT", sep, "LEFT", -SEP_GAP, 0)
+        Pin(texts.percent, "LEFT", sep, "RIGHT", SEP_GAP, 0)
+        local both = Shown(texts.value) and Shown(texts.percent)
+        if sep:IsShown() ~= both then sep:SetShown(both) end
+    end
+    if parts.level then Pin(parts.level, "CENTER", art.pastille, "CENTER", 0, 0) end
+    for _, badge in ipairs(parts.badges or {}) do Pin(badge, "LEFT", parts.box, "RIGHT", 4, 0) end
+    if not InCombatLockdown() then
+        if parts.hit then Pin(parts.hit, "CENTER", art.portrait, "CENTER", 0, 0) end
+        if parts.rest then Pin(parts.rest, "CENTER", art.portrait, "TOPRIGHT", -6, -6) end
+    end
+end
+
+-- Le cadre peint de la classe, ou le cadre neutre : mêmes pièces, mêmes places, seules les images changent.
+-- Refait seulement quand le choix, le combat ou le portrait changent.
+local portraitStale = true -- le portrait est à redemander au jeu
+
+local function DressLegacy(parts)
+    local art = parts.art
+    if not (art and art.placed) then return end
+    local theme = M.db.painted and art.theme or nil
+    local key = theme and theme.dir or Dims.neutral
+    if art.key ~= key then
+        art.key = key
+        local dir = Art.dir .. key .. "\\"
+        art.frame:SetTexture(dir .. "legacy.tga")
+        art.ringMask:SetTexture(dir .. "legacyring.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        art.windowMask:SetTexture(dir .. "legacymask.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        if theme then
+            art.back:SetTexture(dir .. "back.tga")
+            art.fill:SetTexture(dir .. "fill.tga", "REPEAT", "CLAMP")
+        else
+            art.back:SetColorTexture(PANEL[1], PANEL[2], PANEL[3], 1)
+        end
+        art.fill:SetShown(theme ~= nil)
+        parts.bars[1].fill:SetAlpha(theme and 0 or 1) -- l'aplat de vie laisse la place à l'image peinte
+        for _, texture in ipairs({ art.frame, art.portrait, art.back, art.band, art.pastille }) do texture:Show() end
+    end
+    local hot = parts.hot and true or false
+    if art.hot ~= hot then
+        art.hot = hot
+        local tint = hot and HOT_TINT or NEUTRAL_TINT
+        art.frame:SetVertexColor(tint[1], tint[2], tint[3])
+    end
+    if portraitStale then
+        portraitStale = false
+        SetPortraitTexture(art.portrait, parts.unit)
+    end
+end
+
+-- Le remplissage peint coule : ses coordonnées sont décalées à chaque battement de M:Feed.
+local function Flow(parts, elapsed)
+    local art = parts.art
+    if not (art and art.repeats and art.fill:IsShown()) then return end
+    art.offset = (art.offset - elapsed * FLOW) % 1
+    art.fill:SetTexCoord(art.offset, art.offset + art.repeats, 0, 1)
+end
+
 local function Skin(label, parts)
     local kit, mirror = parts.kit, parts.mirror
     parts.label, parts.bars = label, {}
@@ -411,17 +631,23 @@ local function Skin(label, parts)
         parts.anchor = parts.bars[1].bar -- les textes s'accrochent à notre barre de vie
         parts.feedHealth, parts.feedPower = label .. " : valeur de vie", label .. " : valeur de ressource"
     end)
+    if parts.legacy then
+        Step(label .. " : cadre façon origine", function()
+            if #parts.bars < 2 then error("barres absentes") end
+            BuildLegacy(parts, parts.name and parts.name:GetParent() or parts.labels or parts.frame)
+        end)
+    end
     Step(label .. " : textes", function()
         local name, level, texts = parts.name, parts.level, parts.healthTexts
         if name then
             Font(name, true, kit.name, NEUTRAL, "OUTLINE")
-            name:SetJustifyH(mirror and "RIGHT" or "LEFT")
+            name:SetJustifyH(parts.legacy and "CENTER" or (mirror and "RIGHT" or "LEFT"))
             name:SetWordWrap(false)
         end
         if level then
             -- Celui de la cible garde la couleur que le jeu lui donne (difficulté du combat).
-            Font(level, true, kit.level, not parts.tagged and NEUTRAL or nil, "OUTLINE")
-            level:SetJustifyH(mirror and "RIGHT" or "LEFT")
+            Font(level, true, kit.level, parts.legacy and YELLOW or (not parts.tagged and NEUTRAL or nil), "OUTLINE")
+            level:SetJustifyH(parts.legacy and "CENTER" or (mirror and "RIGHT" or "LEFT"))
         end
         for _, text in ipairs(AllTexts(texts)) do Font(text, true, kit.value, NEUTRAL, "OUTLINE") end
         if texts.value and texts.percent then
@@ -464,6 +690,17 @@ local function Measure(parts)
     -- le jeu ne range pas ses barres au même endroit dans le cadre du joueur et dans celui de la cible).
     local zoneLeft, zoneRight, zoneTop, zoneBottom = Rect(parts.frame.Selection)
     local centred = zoneLeft and zoneRight - zoneLeft > 30 and true or false
+    if parts.legacy then
+        -- Cadre du joueur : c'est le bloc du gabarit (anneau, écart, fenêtre) qui est centré dans la zone,
+        -- pas les ornements. Le coin retenu est celui de l'ouverture de l'anneau.
+        if centred then
+            local block = Dims.windowLeft + Dims.windowWidth - Dims.ringLeft
+            x = math.floor(zoneLeft - originLeft + (zoneRight - zoneLeft - block) / 2 + 0.5)
+            y = math.floor(zoneTop - originTop - (zoneTop - zoneBottom - Dims.ring) / 2 + 0.5)
+        end
+        parts.slot = { x = x, y = y, width = Dims.windowWidth, centred = centred }
+        return true
+    end
     if centred then
         local kit = parts.kit
         width = kit.width or width
@@ -570,7 +807,7 @@ end
 -- Le nom doit se lire en entier (demande de LJ, 2026-11-29) : sa police rétrécit d'un point à la fois
 -- tant qu'il ne tient pas dans `width` ; à la taille minimale, il est coupé. Refait seulement quand le
 -- nom ou la place changent. Un nom qui tient garde sa largeur naturelle : le niveau s'accroche à son bord.
-local function FitName(parts, width)
+function FitName(parts, width)
     local name, kit = parts.name, parts.kit
     local text = name:GetText()
     if Secret(text) then text = nil end
@@ -656,6 +893,14 @@ local function RefreshParts(parts)
     local label = parts.label
     Step(label .. " : couleurs", RefreshBars, parts)
     if not Measure(parts) then return end
+    if parts.legacy then
+        Step(label .. " : place des barres", LegacyBars, parts)
+        Step(label .. " : place du cadre", PlaceLegacy, parts)
+        Step(label .. " : place des textes", LegacyTexts, parts)
+        parts.hot = InCombatLockdown() and true or false
+        Step(label .. " : habillage", DressLegacy, parts)
+        return
+    end
     Step(label .. " : place des barres", PlaceBars, parts)
     Step(label .. " : place du fond", PlaceBox, parts)
     if parts.name then Step(label .. " : place du nom", PlaceTexts, parts) end
@@ -694,7 +939,10 @@ end
 function M:Feed()
     if not (self.db.enabled and self.applied) then return end
     for _, parts in ipairs(records) do
-        if parts.frame:IsShown() then Feed(parts) end
+        if parts.frame:IsShown() then
+            Feed(parts)
+            Flow(parts, PULSE)
+        end
     end
 end
 
@@ -754,27 +1002,44 @@ function M:Apply()
     if self.applied or not self.db.enabled or not PlayerFrame then return end
     self.applied = true
     self.db.failures = nil -- celles de la séance précédente
+    Resize(math.max(SCALE_LOW, math.min(SCALE_HIGH, self.db.scale or 1)))
     self:ApplyStatusText()
     local function Add(label, build, ...)
         local ok, parts = pcall(build, ...)
         if journal[label] == nil then journalOrder[#journalOrder + 1] = label end
         journal[label] = ok or tostring(parts)
         if not ok then return end
-        parts.kit = parts.big and BIG or SMALL
+        parts.kit = parts.legacy and LEGACY_KIT or (parts.big and BIG or SMALL)
         Skin(label, parts)
     end
+    -- Le joueur et son familier seulement : la cible, le focus et leurs cibles gardent le cadre du jeu
+    -- (décision de LJ, 2026-12-29). TargetParts et le miroir de SmallParts restent pour le jour où on y revient.
     Add("joueur", PlayerParts)
-    if TargetFrame then Add("cible", TargetParts, TargetFrame, "target") end
-    if FocusFrame then Add("focus", TargetParts, FocusFrame, "focus") end
     if PetFrame then Add("familier", SmallParts, PetFrame, "pet", false) end
-    local targetTarget = TargetFrame and (TargetFrame.totFrame or TargetFrameToT) or TargetFrameToT
-    if targetTarget then Add("cible de la cible", SmallParts, targetTarget, "targettarget", true) end
-    local focusTarget = FocusFrame and (FocusFrame.totFrame or FocusFrameToT) or FocusFrameToT
-    if focusTarget then Add("cible du focus", SmallParts, focusTarget, "focustarget", true) end
     self:Refresh()
 end
 
+-- Change la taille du cadre du joueur, à chaud : tout est reposé au prochain rafraîchissement.
+function M:SetScale(percent)
+    local scale = math.max(SCALE_LOW, math.min(SCALE_HIGH, percent / 100))
+    self.db.scale = scale
+    Resize(scale)
+    for _, parts in ipairs(records) do
+        if parts.legacy then
+            parts.slot, parts.placed, parts.fitText = nil, false, nil
+            if parts.art then parts.art.placed = false end
+            local kit = parts.kit
+            for _, text in ipairs(AllTexts(parts.healthTexts)) do Font(text, true, kit.value, NEUTRAL, "OUTLINE") end
+            if parts.sep then Font(parts.sep, true, kit.value, GREY, "OUTLINE") end
+            if parts.level then Font(parts.level, true, kit.level, YELLOW, "OUTLINE") end
+        end
+    end
+    self:Refresh()
+    return scale
+end
+
 function M:OnEvent()
+    portraitStale = true -- entrée en jeu, portrait ou modèle changé : le portrait est redemandé au jeu
     self:Apply()
     self:RefreshSoon()
 end
@@ -783,8 +1048,30 @@ end
 
 -- /ljw cadres          : ce qui a été rhabillé, et ce qui a échoué.
 -- /ljw cadres montants : valeur et pour cent de vie toujours affichés, ou réglage rendu au jeu.
+-- /ljw cadres peints   : cadre du joueur peint au thème de la classe, ou neutre ; mêmes dimensions.
+-- /ljw cadres taille <60-130> : taille du cadre du joueur, en pour cent.
 function M:Status(arg)
     if arg == "montants" then return self:ToggleStatusText() end
+    local size = arg:match("^taille%s*(%d*)$")
+    if size then
+        if size == "" then
+            return ns.Print(("cadres : taille du cadre du joueur %d %%. /ljw cadres taille <60-130>"):format(
+                math.floor((self.db.scale or 1) * 100 + 0.5)))
+        end
+        local scale = self:SetScale(tonumber(size))
+        return ns.Print(("cadres : taille du cadre du joueur %d %%."):format(math.floor(scale * 100 + 0.5)))
+    end
+    if arg == "peints" then
+        self.db.painted = not self.db.painted
+        self:Refresh()
+        local themed = false
+        for _, parts in ipairs(records) do themed = themed or (parts.art ~= nil and parts.art.theme ~= nil) end
+        if self.db.painted and self.applied and not themed then
+            return ns.Print("cadres : cadre peint demandé, mais ta classe n'a pas encore de thème : il reste neutre.")
+        end
+        return ns.Print("cadres : ton cadre est " .. (self.db.painted and "peint au thème de ta classe." or "neutre.")
+            .. " Mêmes dimensions dans les deux cas.")
+    end
     if not self.applied then return ns.Print("cadres : pas encore rhabillés.") end
     local failed = 0
     for _, name in ipairs(journalOrder) do
@@ -803,6 +1090,13 @@ function M:Status(arg)
             print(("  %s : pas encore mesuré (cadre jamais affiché)"):format(parts.label))
         end
     end
+    for _, parts in ipairs(records) do
+        if parts.art then
+            print(("  cadre du joueur : %s (%s). /ljw cadres peints"):format(
+                parts.art.key and ("images « " .. parts.art.key .. " »") or "pas encore habillé",
+                self.db.painted and "peint demandé" or "neutre demandé"))
+        end
+    end
     print(("  montants : %s (réglage du jeu : %s)"):format(self.db.statusText and "valeur et pour cent" or "laissés au jeu",
         tostring(ReadSetting("statusTextDisplay"))))
 end
@@ -813,21 +1107,24 @@ M.commands = {
 
 -- Cycle de vie ----------------------------------------------------------------------------
 
-local EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "PLAYER_REGEN_DISABLED",
+local EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED", "UNIT_PET", "UNIT_FACTION", "UNIT_DISPLAYPOWER", "UNIT_LEVEL",
     "UNIT_CLASSIFICATION_CHANGED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE" }
 
 function M:OnEnable()
     for _, event in ipairs(EVENTS) do self:RegisterEvent(event) end
+    -- Le portrait du joueur seulement : ces événements tombent pour toutes les unités alentour.
+    self:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "player")
+    self:RegisterUnitEvent("UNIT_MODEL_CHANGED", "player")
     -- Battement : la « cible de la cible » change sans événement, et le jeu peut reposer une pièce.
     if not self.beat then
-        self.beat = C_Timer.NewTicker(BEAT, function()
+        self.beat = ns.Ticker("UnitFrames : battement BEAT", BEAT, function()
             M:Apply()
             M:Refresh()
         end)
     end
     if not self.pulse then
-        self.pulse = C_Timer.NewTicker(PULSE, function()
+        self.pulse = ns.Ticker("UnitFrames : battement PULSE", PULSE, function()
             M:Feed()
         end)
     end

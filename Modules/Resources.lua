@@ -41,10 +41,12 @@
 local _, ns = ...
 
 local Style = ns.Style
+local Art = ns.ResourceArt -- l'habillage peint, un thème par classe (Modules/ResourceArt.lua)
 
 local M = ns:NewModule("Resources", {
     x = 0, y = -230,     -- du centre de l'écran au milieu du bord haut de la première barre
     hideGameBars = true, -- cache la barre de ressource du jeu sous le personnage (pas celle du portrait)
+    painted = true,      -- barre peinte au thème de la classe, quand la classe en a un
 })
 
 local POWER = Enum and Enum.PowerType or {}
@@ -77,8 +79,8 @@ end
 
 -- Lecture -------------------------------------------------------------------------------
 
--- Ce que ce sort coûte en mana, là, maintenant (réductions comprises) ; rien s'il n'en coûte pas.
-local function ManaCost(spellID)
+-- Ce que ce sort coûte dans cette ressource, là, maintenant (réductions comprises) ; rien s'il n'en coûte pas.
+local function PowerCost(spellID, kind)
     if Secret(spellID) or type(spellID) ~= "number" then return nil end
     local read = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
     if not read then return nil end
@@ -86,11 +88,15 @@ local function ManaCost(spellID)
     if not ok or type(costs) ~= "table" or (issecrettable and issecrettable(costs)) then return nil end
     for _, cost in ipairs(costs) do
         if type(cost) == "table" and not Secret(cost.type) and not Secret(cost.cost)
-            and cost.type == MANA and (cost.cost or 0) > 0 then
+            and cost.type == kind and (cost.cost or 0) > 0 then
             return cost.cost
         end
     end
     return nil
+end
+
+local function ManaCost(spellID)
+    return PowerCost(spellID, MANA)
 end
 
 -- Mana maximum, ou rien si le personnage n'en a pas (ou si le client le masque).
@@ -242,6 +248,7 @@ local function BuildMana(parent)
 
     section.spend, section.bar, section.strip = spend, bar, strip
     section.text, section.seconds, section.regen = text, seconds, regen
+    section.track, section.over, section.flatStrip, section.color = track, over, strip, BLUE
     return section
 end
 
@@ -263,6 +270,7 @@ local function BuildPlain(parent, color, height)
     text:SetTextColor(1, 1, 1)
 
     section.bar, section.text = bar, text
+    section.track, section.over, section.color, section.extra = track, over, color, height - BAR_HEIGHT
     return section
 end
 
@@ -291,6 +299,75 @@ local function BuildEnergy(parent)
     return section
 end
 
+-- Habillage ---------------------------------------------------------------------------
+
+-- Met une section à l'habillage voulu : peinte au thème donné, ou plate comme avant (pas de thème).
+-- La section prend la taille de l'ouverture du cadre peint ; les barres du jeu deviennent invisibles et ne
+-- servent plus qu'à découvrir l'image (voir ResourceArt.lua).
+local function Dress(section, theme)
+    if theme and not section.paint and not section.paintFailed then
+        local paint, problem = Art.New(section, theme, section.bar, section.spend)
+        section.paint = paint
+        if not paint then
+            section.paintFailed = true
+            M.lastError = "habillage peint : " .. tostring(problem)
+        end
+    end
+    local paint = theme and section.paint or nil
+    local on = paint ~= nil
+    section.painted = on
+    section.width = on and paint.width or BAR_WIDTH
+    local height = on and paint.height or BAR_HEIGHT
+    if section.pips then
+        -- Les points de combo : à la largeur de la barre, et sous les ornements du cadre quand elle est peinte.
+        local drop = (on and paint.below or 0) + ROW_GAP
+        local width = (section.width - (POINTS - 1) * PIP_GAP) / POINTS
+        section.extra = drop + PIP_HEIGHT
+        for index, pip in ipairs(section.pips) do
+            pip:ClearAllPoints()
+            pip:SetPoint("TOPLEFT", section.bar, "BOTTOMLEFT", (index - 1) * (width + PIP_GAP), -drop)
+            pip:SetSize(width, PIP_HEIGHT)
+        end
+    end
+    section:SetSize(section.width, height + (section.extra or 0))
+    section.bar:SetSize(section.width, height) -- sans effet sur la barre de mana, accrochée à sa section
+    section.track:SetShown(not on)
+    local color = section.color
+    section.bar:SetStatusBarColor(color[1], color[2], color[3], on and 0 or 1)
+    if section.spend then section.spend:SetStatusBarColor(SPEND[1], SPEND[2], SPEND[3], on and 0 or 1) end
+    if section.paint then section.paint:SetShown(on) end
+    section.over:SetFrameLevel((on and paint.top or section.bar):GetFrameLevel() + 1)
+    if section.flatStrip then
+        -- Le liseré de la règle est celui de l'habillage ; les textes des côtés s'écartent des ornements.
+        section.flatStrip:Hide()
+        if section.paint then section.paint.strip:Hide() end
+        section.strip = on and paint.strip or section.flatStrip
+        section.seconds:ClearAllPoints()
+        section.seconds:SetPoint("RIGHT", section, "LEFT", -(SIDE_GAP + (on and paint.padLeft or 0)), 0)
+        section.regen:ClearAllPoints()
+        section.regen:SetPoint("LEFT", section, "RIGHT", SIDE_GAP + (on and paint.padRight or 0), 0)
+    end
+    -- Ce qu'elle occupe sous son bord haut, pour la barre du dessous ; et ce que ses ornements dépassent
+    -- au-dessus, quand c'est elle qui est dessous.
+    section.stack = height + (on and paint.below or 0)
+    section.lift = on and paint.above or 0
+end
+
+-- Habille les barres au thème de la classe (demande de LJ, 2026-12-29) : mana, énergie et rage.
+function M:Skin()
+    local _, class = UnitClass("player")
+    local theme = self.db.painted and Art and Art.ForBar(class) or nil
+    self.theme = theme
+    Dress(self.mana, theme)
+    Dress(self.energy, theme)
+    Dress(self.rage, theme)
+    self.manaShown = nil -- les tailles ont pu changer : Layout repose les sections
+end
+
+function M:Flash(section)
+    if section.painted then section.paint:Flash() end
+end
+
 -- Cadre -------------------------------------------------------------------------------
 
 -- Le cadre n'est qu'un point d'accroche, toujours présent : c'est lui qui relève les ressources à
@@ -304,8 +381,10 @@ function M:Build()
     self.mana:Hide()
     self.energy:Hide()
     self.rage:Hide()
+    self.dressed = { self.mana, self.energy, self.rage }
+    self:Skin()
     self.sinceMana, self.sinceRegen, self.sinceEnergy = MANA_EVERY, REGEN_EVERY, ENERGY_EVERY
-    view:SetScript("OnUpdate", function(_, elapsed)
+    ns.OnUpdate(view, "Resources : image", function(_, elapsed)
         local ok, problem = pcall(M.Tick, M, elapsed)
         if not ok then M.lastError = tostring(problem) end
     end)
@@ -327,16 +406,17 @@ function M:Layout()
     local showEnergy, showRage = maxEnergy ~= nil, maxRage ~= nil
     if showMana ~= self.manaShown or showEnergy ~= self.energyShown or showRage ~= self.rageShown then
         self.manaShown, self.energyShown, self.rageShown = showMana, showEnergy, showRage
-        local below = showMana and -(BAR_HEIGHT + STACK_GAP) or 0
+        local below = showMana and -((self.mana.stack or BAR_HEIGHT) + STACK_GAP) or 0
         self.mana:SetShown(showMana)
         self.mana:ClearAllPoints()
         self.mana:SetPoint("TOP", self.view, "TOP", 0, 0)
+        -- Sous la barre de mana, la seconde barre descend encore de la hauteur de ses propres ornements.
         self.energy:SetShown(showEnergy)
         self.energy:ClearAllPoints()
-        self.energy:SetPoint("TOP", self.view, "TOP", 0, below)
+        self.energy:SetPoint("TOP", self.view, "TOP", 0, below - (showMana and self.energy.lift or 0))
         self.rage:SetShown(showRage)
         self.rage:ClearAllPoints()
-        self.rage:SetPoint("TOP", self.view, "TOP", 0, below)
+        self.rage:SetPoint("TOP", self.view, "TOP", 0, below - (showMana and self.rage.lift or 0))
     end
     return maxMana, maxEnergy, maxRage
 end
@@ -358,6 +438,7 @@ function M:ShowMana()
         pcall(section.bar.SetValue, section.bar, mana)
     end
     if not pcall(section.text.SetFormattedText, section.text, "%d / %d", mana, max) then section.text:SetText("") end
+    if section.painted then section.paint:SetFull(mana, max) end
 end
 
 function M:ShowRegen(inRule)
@@ -380,7 +461,9 @@ end
 -- Les points de combo, comme l'énergie, ne servent qu'aux barres.
 function M:ShowEnergy(max)
     local section = self.energy
-    Fill(section, UnitPower("player", ENERGY), max)
+    local energy = UnitPower("player", ENERGY)
+    Fill(section, energy, max)
+    if section.painted then section.paint:SetFull(energy, max) end
     local points = UnitPower("player", COMBO)
     for _, pip in ipairs(section.pips) do
         if not pcall(pip.SetValue, pip, points) then pip:SetValue(0) end
@@ -388,7 +471,9 @@ function M:ShowEnergy(max)
 end
 
 function M:ShowRage(max)
-    Fill(self.rage, UnitPower("player", RAGE), max)
+    local section, rage = self.rage, UnitPower("player", RAGE)
+    Fill(section, rage, max)
+    if section.painted then section.paint:SetFull(rage, max) end
 end
 
 -- Chaque image : le liseré et les secondes de la règle, qui sont nos propres nombres. Les ressources et la
@@ -398,11 +483,22 @@ function M:Tick(elapsed)
     local inRule = left > 0
     local mana = self.mana
     mana.strip:SetShown(inRule)
-    if inRule then mana.strip:SetWidth(BAR_WIDTH * left / FSR) end
+    if inRule then mana.strip:SetWidth((mana.width or BAR_WIDTH) * left / FSR) end
     local count = inRule and tostring(math.ceil(left - 0.001)) or ""
     if count ~= self.shownCount then
         self.shownCount = count
         mana.seconds:SetText(count)
+    end
+
+    -- Barres peintes : le remplissage coule, et un éclat marque la fin de la règle des cinq secondes.
+    local ended = self.ruleOn and not inRule
+    self.ruleOn = inRule
+    local now = GetTime()
+    for _, section in ipairs(self.dressed) do
+        if section.painted and section:IsShown() then
+            if ended and section == mana then section.paint:Flash() end
+            section.paint:Animate(elapsed, now)
+        end
     end
 
     self.sinceEnergy = self.sinceEnergy + elapsed
@@ -441,7 +537,12 @@ function M:OnEvent(event, _, _, spellID)
     if event == "UNIT_SPELLCAST_START" then
         return self:SetCastCost(ManaCost(spellID))
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if ManaCost(spellID) then fsrUntil = GetTime() + FSR end
+        if ManaCost(spellID) then
+            fsrUntil = GetTime() + FSR
+            self:Flash(self.mana) -- éclat du sort lancé
+        end
+        if PowerCost(spellID, RAGE) then self:Flash(self.rage) end
+        if PowerCost(spellID, ENERGY) then self:Flash(self.energy) end
         return self:SetCastCost(nil)
     elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED" then
         -- Un échec peut arriver pendant qu'un autre sort s'incante toujours (touche pressée trop tôt).
@@ -484,6 +585,7 @@ ns.AddFrame({
 -- /ljw ressource      : état
 -- /ljw ressource test : joue la règle des cinq secondes sans rien lancer
 -- /ljw ressource jeu  : cache ou non la barre de ressource du jeu sous le personnage
+-- /ljw ressource peinte : barre peinte au thème de la classe, ou barre plate
 -- /ljw mana, /ljw energie et /ljw rage font la même chose.
 function M:Command(arg)
     if arg == "test" then
@@ -499,8 +601,19 @@ function M:Command(arg)
         return ns.Print("ressources : la barre de mana, d'énergie ou de rage du jeu sous le personnage est "
             .. (self.db.hideGameBars and "cachée." or "laissée visible."))
     end
+    if arg == "peinte" then
+        self.db.painted = not self.db.painted
+        self:Skin()
+        self:Layout()
+        if self.db.painted and not self.theme then
+            return ns.Print("ressources : barre peinte demandée, mais ta classe n'a pas encore de thème : elle reste plate.")
+        end
+        return ns.Print("ressources : barre " .. (self.db.painted and "peinte au thème de ta classe." or "plate."))
+    end
     local maxMana, maxEnergy, maxRage = MaxMana(), MaxEnergy(), MaxRage()
-    ns.Print(("ressources : position x %d, y %d. /ljw ressource test | jeu"):format(self.db.x, self.db.y))
+    ns.Print(("ressources : position x %d, y %d. /ljw ressource test | jeu | peinte"):format(self.db.x, self.db.y))
+    print("  habillage : " .. (not self.db.painted and "plat (choisi)"
+        or (self.theme and "peint, thème " .. self.theme.dir or "plat, ta classe n'a pas encore de thème")))
     print("  mana : " .. (maxMana and ("maximum %d ; règle des 5 s %s"):format(maxMana,
         fsrUntil > GetTime() and "en cours" or "inactive") or "ce personnage n'en a pas, barre cachée"))
     print("  énergie : " .. (maxEnergy and ("maximum %d, %d points de combo"):format(maxEnergy, POINTS)

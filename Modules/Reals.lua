@@ -337,7 +337,7 @@ function M:OnEnable()
     end
     -- Le compte à rebours avance, et la remise à zéro quotidienne tombe sans événement.
     if not self.beat then
-        self.beat = C_Timer.NewTicker(MINUTE, function()
+        self.beat = ns.Ticker("Reals : battement MINUTE", MINUTE, function()
             if M.tracker and M.tracker:IsShown() then M:Refresh() end
         end)
     end

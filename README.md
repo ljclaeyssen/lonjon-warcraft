@@ -15,7 +15,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 **Affichages**
 - **Stats en combat** : les variations de tes statistiques, à l'écran.
 - **Absorption** : une pile de segments pour l'absorption totale.
-- **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes), l'énergie (points de combo en cinq segments) ou la rage, à la même place.
+- **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes), l'énergie (points de combo en cinq segments) ou la rage, à la même place. Barre peinte au thème de la classe, de même taille pour les neuf classes (cadre, remplissage qui coule, lueur, particules).
 - **Litanie de Lumière** : pour le prêtre qui a ce talent, les soins qui l'ont déclenché et la mana rendue (estimée).
 - **Minuteur de fabrication** : le temps restant d'une série de fabrications.
 - **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
@@ -36,7 +36,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Recettes à apprendre** : les recettes qui te manquent dans le métier ouvert, et où les obtenir (entraîneur, marchand, butin, quête).
 
 **Interface** (les fenêtres du jeu rhabillées, pas remplacées)
-- Cadres du joueur, de la cible, du focus et de la cible de la cible.
+- Cadre du joueur façon cadre d'origine (portrait du jeu dans un anneau, nom, vie, ressource), peint au thème de la classe, aux mêmes dimensions pour toutes les classes ; petit cadre du familier. La cible et le focus gardent le cadre du jeu.
 - Micro-menu, barre des sacs, compteur de dégâts, infobulles, fenêtre de discussion.
 - **Camelote** : les objets gris vendus d'eux-mêmes dès qu'un marchand s'ouvre.
 - **Favoris** : des objets marqués d'un Alt + clic droit (cadre et étoile sur l'icône), verrouillés chez un marchand et pendant un désenchantement, rachetés s'ils partent quand même.

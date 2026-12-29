@@ -199,12 +199,12 @@ end
 function M:OnEnable()
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     if not self.beat then
-        self.beat = C_Timer.NewTicker(BEAT, function()
+        self.beat = ns.Ticker("MicroMenu : battement BEAT", BEAT, function()
             M:Apply()
             M:Refresh()
         end)
     end
-    fader:SetScript("OnUpdate", Fade)
+    ns.OnUpdate(fader, "MicroMenu : fondu", Fade)
     if self.applied then ns.Print("micro-menu : rhabillage réactivé ; un /reload remet tout d'aplomb.") end
 end
 

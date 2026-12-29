@@ -10,6 +10,83 @@ function ns.Print(text)
     print(PREFIX .. text)
 end
 
+-- Mesure de charge ------------------------------------------------------------
+-- Demande de LJ (2026-12-29) : « l'addon pompe pas mal de ressources, y a moyen de voir ce qui pompe ? ».
+-- Tout ce qui tourne tout seul passe par ici : les événements des modules, leurs battements (ns.Ticker) et
+-- leurs images (ns.OnUpdate). Hors mesure, l'enrobage ne coûte qu'un test. /ljw charge lance une mesure.
+
+local profile -- rien hors mesure ; pendant une mesure : [libellé] = { time, calls, worst }, en millisecondes
+
+function ns.Timed(label, action)
+    return function(...)
+        if not profile then return action(...) end
+        local started = debugprofilestop()
+        action(...)
+        local spent = debugprofilestop() - started
+        local entry = profile[label]
+        if not entry then
+            entry = { time = 0, calls = 0, worst = 0 }
+            profile[label] = entry
+        end
+        entry.time, entry.calls = entry.time + spent, entry.calls + 1
+        if spent > entry.worst then entry.worst = spent end
+    end
+end
+
+function ns.Ticker(label, period, action)
+    return C_Timer.NewTicker(period, ns.Timed(label, action))
+end
+
+function ns.OnUpdate(frame, label, action)
+    frame:SetScript("OnUpdate", ns.Timed(label, action))
+end
+
+-- La mémoire que le jeu compte à l'addon, en kilo-octets ; rien si le client ne la donne pas.
+local function AddonMemory()
+    if not (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) then return nil end
+    local ok, size = pcall(function()
+        UpdateAddOnMemoryUsage()
+        return GetAddOnMemoryUsage(ADDON)
+    end)
+    return ok and type(size) == "number" and size or nil
+end
+
+-- /ljw charge [secondes] : mesure pendant dix secondes (3 à 120) ce que chaque partie de l'addon calcule,
+-- puis le dit dans le chat, du plus lourd au plus léger. Le relevé est gardé dans les réglages (charge).
+local function Charge(arg)
+    if profile then return ns.Print("charge : une mesure est déjà en cours.") end
+    local seconds = math.max(3, math.min(120, tonumber(arg) or 10))
+    local before, started = AddonMemory(), debugprofilestop()
+    profile = {}
+    ns.Print(("charge : mesure pendant %d secondes, joue normalement."):format(seconds))
+    C_Timer.After(seconds, function()
+        local data = profile
+        profile = nil
+        local span = math.max(0.001, (debugprofilestop() - started) / 1000)
+        local rows, total = {}, 0
+        for label, entry in pairs(data) do
+            rows[#rows + 1] = { label = label, time = entry.time / span, calls = entry.calls / span, worst = entry.worst }
+            total = total + entry.time / span
+        end
+        table.sort(rows, function(a, b) return a.time > b.time end)
+        local after = AddonMemory()
+        ns.Print(("charge sur %.0f s : %.2f ms de calcul par seconde au total (à 60 images par seconde, une image dure 16,7 ms)."):format(span, total))
+        for index = 1, math.min(#rows, 14) do
+            local row = rows[index]
+            print(("  %s : %.2f ms/s, %.0f appels/s, pire appel %.2f ms"):format(row.label, row.time, row.calls, row.worst))
+        end
+        if before and after then
+            print(("  mémoire de l'addon : %.0f ko ; %+.0f ko pendant la mesure, soit %+.1f ko/s"):format(after, after - before, (after - before) / span))
+        end
+        print("  non mesuré : ce que l'addon ajoute aux infobulles et aux fenêtres du jeu (crochets), et l'affichage des images.")
+        if type(LJW_DB) == "table" then
+            LJW_DB.charge = { at = date("%Y-%m-%d %H:%M"), seconds = span, total = total, memory = after,
+                growth = before and after and (after - before) / span or nil, rows = rows }
+        end
+    end)
+end
+ns.Charge = Charge
+
 -- Modules ---------------------------------------------------------------------
 
 local Module = {}
@@ -36,9 +113,10 @@ function ns:NewModule(name, defaults)
     defaults = defaults or {}
     if defaults.enabled == nil then defaults.enabled = true end
     local module = setmetatable({ name = name, defaults = defaults, frame = CreateFrame("Frame") }, Module)
-    module.frame:SetScript("OnEvent", function(_, event, ...)
+    local handle = ns.Timed(name .. " : événements", function(event, ...)
         if module.OnEvent then module:OnEvent(event, ...) end
     end)
+    module.frame:SetScript("OnEvent", function(_, event, ...) handle(event, ...) end)
     ns.modules[name:lower()] = module
     ns.order[#ns.order + 1] = module
     return module
@@ -222,6 +300,7 @@ local function Help()
     print("  /ljw unlock | lock : montre ou cache les poignées pour glisser les cadres (stats, alertes, buffs, absorb, fabrication, ressource, vol, livres, sac)")
     print("  /ljw pos [<cadre> <x> <y>] : position d'un cadre au clavier, 0 0 = centre de l'écran")
     print("  /ljw test | status")
+    print("  /ljw charge [secondes] : mesure ce que chaque partie de l'addon calcule, du plus lourd au plus léger (dix secondes par défaut)")
     print("  /ljw contraste [0-5] : lisibilité des textes sur décor clair")
     print("  /ljw combat [clé | filtre | tout] : stats suivies en combat")
     print("  /ljw crafts [test | son <nom> | oublie <perso>] : crafts à temps de recharge")
@@ -234,10 +313,10 @@ local function Help()
     print("  /ljw couts : état de l'affichage du coût de fabrication dans la fenêtre de métier")
     print("  /ljw skins [place] : état du rhabillage de la fenêtre de métier ; place = oublie sa position")
     print("  /ljw fabrication [test | barre] : état du minuteur de fabrication ; test = série d'essai ; barre = cache ou non la barre du jeu")
-    print("  /ljw ressource [test | jeu] : barre de mana (règle des cinq secondes), d'énergie (points de combo) ou de rage ; test = joue la règle ; jeu = cache ou non la barre de ressource du jeu")
+    print("  /ljw ressource [test | jeu | peinte] : barre de mana (règle des cinq secondes), d'énergie (points de combo) ou de rage ; test = joue la règle ; jeu = cache ou non la barre de ressource du jeu ; peinte = barre peinte au thème de la classe, ou plate")
     print("  /ljw litanie [zero | connexion | etat] : prêtre, suivi du talent Litanie de Lumière ; sans rien, ouvre ou ferme le cadre")
     print("  /ljw vol [test | bouton | carte] : état du minuteur de vol ; test = vol d'essai ; bouton = atterrir au prochain arrêt ; carte = durée sur la carte de vol")
-    print("  /ljw cadres [montants] : état du rhabillage des cadres joueur, cible, familier et focus ; montants = valeur et pour cent de vie toujours affichés, ou réglage rendu au jeu")
+    print("  /ljw cadres [montants | peints | taille <60-130>] : état du rhabillage du cadre du joueur et de celui du familier ; montants = valeur et pour cent de vie toujours affichés, ou réglage rendu au jeu ; peints = cadre peint au thème de la classe, ou neutre, mêmes dimensions ; taille = taille de ton cadre en pour cent")
     print("  /ljw micro [fondu <0-100>] : état du rhabillage du micro-menu ; fondu = son opacité quand la souris n'est pas dessus")
     print("  /ljw sacs [tous] : barre des sacs réduite au sac principal encadré ; tous = remontre ou remasque les autres sacs et le trousseau")
     print("  /ljw compteur : état du rhabillage du compteur de dégâts du jeu")
@@ -270,6 +349,10 @@ function ns.Run(command, arg)
     end
     if command == "pos" then
         Position(arg)
+        return true
+    end
+    if command == "charge" then
+        Charge(arg)
         return true
     end
     if command == "unlock" or command == "lock" then ns.unlocked = command == "unlock" end

@@ -203,7 +203,7 @@ function M:Build()
     local bar = CreateFrame("Frame", nil, view)
     bar:SetSize(WIDTH, BAR_HEIGHT)
     bar:SetPoint("CENTER", face.rule, "CENTER", 0, 0)
-    view:SetScript("OnUpdate", function()
+    ns.OnUpdate(view, "Flight : image", function()
         if flight then M:Render() end
     end)
     self.view, self.face, self.bar, self.tracks, self.fills = view, face, bar, {}, {}
@@ -388,7 +388,7 @@ local function Tick()
 end
 
 local function StartPoll()
-    if not poll then poll = C_Timer.NewTicker(POLL_EVERY, Tick) end
+    if not poll then poll = ns.Ticker("Flight : battement POLL_EVERY", POLL_EVERY, Tick) end
 end
 
 -- Le jeu vient de demander le vol vers l'emplacement `slot`.

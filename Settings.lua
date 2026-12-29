@@ -443,6 +443,8 @@ local GROUPS = {
             pane:Note("Mana : régénération et règle des cinq secondes. Énergie : les points de combo en cinq segments dessous. Rage : la valeur seule.")
             local function hidden() return Db("Resources").hideGameBars end
             pane:Check("Cacher la barre et les points de combo du jeu sous le personnage", hidden, Flip(hidden, "ressource", "jeu"))
+            local function painted() return Db("Resources").painted end
+            pane:Check("Barre peinte au thème de la classe", painted, Flip(painted, "ressource", "peinte"))
             pane:Action("Jouer la règle des cinq secondes", "tester", function() Run("ressource", "test") end)
         end },
         { title = "Litanie de Lumière", module = "Litany", text = "Prêtre : les soins qui déclenchent le talent, et la mana rendue.", build = function(pane)
@@ -544,10 +546,15 @@ local GROUPS = {
         end },
     } },
     { name = "interface", entries = {
-        { title = "Cadres d'unité", module = "UnitFrames", reload = true, text = "Joueur, cible, focus et cible de la cible.", build = function(pane)
+        { title = "Cadres d'unité", module = "UnitFrames", reload = true, text = "Ton cadre, façon cadre d'origine, et celui du familier.", build = function(pane)
             local function always() return Db("UnitFrames").statusText end
             pane:Check("Valeur et pour cent de vie toujours affichés", always, Flip(always, "cadres", "montants"))
             pane:Note("Ce réglage est celui du jeu (texte d'état) : il vaut pour tous les cadres.")
+            local function painted() return Db("UnitFrames").painted end
+            pane:Check("Cadre peint au thème de la classe (sinon neutre, mêmes dimensions)", painted, Flip(painted, "cadres", "peints"))
+            pane:Slider("Taille de ton cadre", 60, 130, 5, function() return math.floor((Db("UnitFrames").scale or 1) * 100 + 0.5) end,
+                function(percent) Run("cadres", "taille " .. percent) end, function(percent) return percent .. " %" end)
+            pane:Note("La cible et le focus gardent le cadre du jeu.")
         end },
         { title = "Micro-menu", module = "MicroMenu", reload = true, text = "La barre des petits boutons.", build = function(pane)
             pane:Slider("Opacité au repos", 0, 100, 5,

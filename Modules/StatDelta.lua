@@ -427,7 +427,7 @@ function M:UpdateBlock()
     -- Relevé régulier tant que le combat dure ou que des stats sont masquées.
     local watch = masked or InCombatLockdown()
     if watch and not self.ticker then
-        self.ticker = C_Timer.NewTicker(BLOCK_REFRESH, self.blockTick)
+        self.ticker = ns.Ticker("StatDelta : battement BLOCK_REFRESH", BLOCK_REFRESH, self.blockTick)
     elseif not watch and self.ticker then
         self.ticker:Cancel()
         self.ticker = nil

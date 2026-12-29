@@ -312,7 +312,7 @@ function M:OnEnable()
     end
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-    self.ticker = C_Timer.NewTicker(RESCAN, function() self:Check() end)
+    self.ticker = ns.Ticker("Crafts : battement RESCAN", RESCAN, function() self:Check() end)
     if self.started then self:Check(true) end -- réactivé en cours de session
 end
 

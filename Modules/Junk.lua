@@ -115,7 +115,7 @@ function M:Begin()
     local slots, count, value = Scan()
     if #slots == 0 then return end
     self.run = { count = count, value = value, passes = 0 }
-    self.ticker = C_Timer.NewTicker(PACE, function() M:Pass() end)
+    self.ticker = ns.Ticker("Junk : battement PACE", PACE, function() M:Pass() end)
     self:Pass()
 end
 

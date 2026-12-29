@@ -200,7 +200,7 @@ function M:OnEnable()
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     self:RegisterEvent("PLAYER_REGEN_ENABLED") -- ce que le combat a empêché de cacher l'est à sa sortie
     if not self.beat then
-        self.beat = C_Timer.NewTicker(BEAT, function() M:Refresh() end)
+        self.beat = ns.Ticker("Bags : battement BEAT", BEAT, function() M:Refresh() end)
     end
 end
 
