@@ -285,7 +285,7 @@ local function Position(arg)
     elseif first then
         x, y = Rounded(first), Rounded(second)
     else
-        ns.Print("position : je n'ai pas compris « " .. arg .. " ». Cadres : stats, alertes, buffs, absorb, fabrication, ressource, litanie, vol, livres, sac, reals, ips, cueillette.")
+        ns.Print("position : je n'ai pas compris « " .. arg .. " ». Cadres : stats, alertes, buffs, absorb, fabrication, ressource, litanie, vol, livres, sac, reals, ips, cueillette, incantation.")
         return print(POSITION_USAGE)
     end
     local note = frame.set(x, y)
@@ -322,6 +322,7 @@ local function Help()
     print("  /ljw compteur : état du rhabillage du compteur de dégâts du jeu")
     print("  /ljw camelote [bilan] : objets gris vendus d'eux-mêmes chez un marchand ; bilan = dit ou non dans le chat ce qui a été vendu")
     print("  /ljw favori [liste | marque | verrou | rachat | etat] : objets protégés de la vente et du désenchantement ; sans rien, bascule l'objet sous la souris (ou Alt + clic droit dessus)")
+    print("  /ljw incantation [test [école] | jeu | etat] : barre d'incantation habillée selon l'école de magie du sort ; test = incantation d'essai (sans école : la suivante à chaque fois) ; jeu = cache ou remontre la barre d'incantation du jeu")
     print("  /ljw cueillette [test [minage | depecage] | etat] : barre d'incantation peinte pendant une récolte (plante, minerai, peau) ; test = récolte d'essai de trois secondes ; etat = ce qui a été lu de la dernière incantation")
     print("  /ljw ips [bascule | etat] : à Zul'Farrak, ouvre ou ferme la fenêtre de la limite d'images ; bascule = coche ou décoche « IPS max. à l'avant-plan », où que l'on soit")
     print("  /ljw reals [capitale | etat] : donjons qu'il reste à faire aujourd'hui pour les réals de Terremine ternis ; sans rien, ouvre ou ferme le cadre")

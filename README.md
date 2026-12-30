@@ -15,7 +15,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 **Affichages**
 - **Stats en combat** : les variations de tes statistiques, à l'écran.
 - **Absorption** : une pile de segments pour l'absorption totale.
-- **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes), l'énergie (points de combo en cinq segments) ou la rage, à la même place. Barre peinte au thème de la classe, de même taille pour les neuf classes (cadre, remplissage qui coule, lueur, particules).
+- **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes), l'énergie (points de combo en cinq segments) ou la rage, à la même place. Barre peinte au thème de la classe, de même taille pour les neuf classes (cadre, remplissage qui coule, lueur, particules). Le thème du prêtre, barre et cadre du joueur, passe à l'ombre en forme d'ombre.
 - **Litanie de Lumière** : pour le prêtre qui a ce talent, les soins qui l'ont déclenché et la mana rendue (estimée).
 - **Minuteur de fabrication** : le temps restant d'une série de fabrications.
 - **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
@@ -25,6 +25,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
 - **Buffs reçus** : un son et une carte quand un buff arrive.
 - **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
+- **Barre d'incantation** : la barre d'incantation du joueur, habillée selon l'école de magie du sort (arcanes, feu, givre, nature, ombre, sacré, neutre), sans ornement au-dessus ni au-dessous ; la barre du jeu est cachée.
 - **Barre de récolte** : une barre d'incantation peinte qui ne vient que pendant une récolte, avec un habillage par métier : plantes (feuilles et fleurs), minerai (roche et pépites), peaux (cuir et fourrure).
 - **IPS max. à Zul'Farrak** : dans ce donjon seulement, une petite fenêtre pour cocher ou décocher l'option graphique « IPS max. à l'avant-plan ».
 

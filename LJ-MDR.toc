@@ -20,6 +20,7 @@ Data\Training.lua
 Data\Recipes.lua
 Data\RecipeNames.lua
 Data\Writs.lua
+Data\SpellSchools.lua
 Alerts.lua
 Modules\StatCells.lua
 Modules\StatDelta.lua
@@ -46,7 +47,9 @@ Modules\Chat.lua
 Modules\Recipes.lua
 Modules\Reals.lua
 Modules\FpsCap.lua
+Modules\CastBar.lua
 Modules\Gather.lua
+Modules\Cast.lua
 Modules\Favorites.lua
 Modules\Junk.lua
 Modules\Books.lua

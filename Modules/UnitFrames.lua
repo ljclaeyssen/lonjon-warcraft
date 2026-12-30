@@ -442,7 +442,8 @@ end
 -- lentement autour de lui en s'en écartant, montent un peu et s'éteignent. Aucune du côté de la fenêtre,
 -- pour ne pas passer sur le nom. L'image est celle des particules des barres (mote.tga), teintée.
 -- Tout est exprimé en fraction du diamètre de l'anneau : elles suivent la taille du cadre.
-local MOTES = 10
+local MOTES = 10     -- par défaut ; un thème peut en demander plus (`ringMotes`), jusqu'à MOTES_MAX
+local MOTES_MAX = 28
 local MOTE_GAP = math.rad(55) -- demi-angle laissé libre vers la fenêtre, à droite de l'anneau
 
 local function SpawnMote(mote)
@@ -457,10 +458,192 @@ local function SpawnMote(mote)
     mote.peak = 0.35 + math.random() * 0.6
 end
 
+-- Lumières animées du cadre peint (LJ, 2026-12-29, après la barre sacrée : « faudrait voir pour animer
+-- aussi le portrait du prêtre, plutôt que faire un énorme truc statique »). Rien n'est animé dans l'image :
+-- ce sont des couches de lumière blanches (rayons, halo, reflet, étincelles ; Textures/resources/sunrays,
+-- sunhalo, mist, mote), teintées à la couleur du thème et posées sur le cadre aux endroits que le thème
+-- donne (`theme.fx`, en unités du gabarit). Par foyer : deux étoiles de rayons qui tournent en sens
+-- contraires, un halo qui respire, un cœur qui bat, des étincelles qui montent. Sur tout le cadre : un
+-- souffle de lumière (l'image du cadre reposée en clair, très pâle). Derrière le cadre : une brume de
+-- lumière, deux voiles de volutes (mist.tga) qui défilent lentement en sens contraires, fondus vers les
+-- bords par un masque rond. (Un reflet traversait d'abord le métal ; LJ n'en a pas voulu.)
+local MIST = { { speed = 0.012, repeats = 1, gain = 1 }, { speed = -0.02, repeats = 1.6, gain = 0.65 } }
+
+local function BuildFx(parts, theme)
+    local art, spec = parts.art, theme.fx
+    local light = spec.color or theme.light -- les lumières du cadre peuvent avoir leur couleur (le poison du voleur)
+    local owner = art.frame:GetParent()
+    local fx = { all = {}, glows = {}, motes = {}, drops = {}, spec = spec }
+    local function Lit(path, sublevel)
+        local texture = owner:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+        texture:SetTexture(path)
+        texture:SetBlendMode("ADD")
+        texture:SetVertexColor(light[1], light[2], light[3])
+        texture:SetAlpha(0)
+        fx.all[#fx.all + 1] = texture
+        return texture
+    end
+    local frame = Art.dir .. theme.dir .. "\\legacy.tga"
+    if spec.breath then
+        fx.breath = Lit(frame, 0)
+        fx.breath:SetVertexColor(1, 1, 1) -- ses propres couleurs
+        fx.breath:SetAllPoints(art.frame)
+    end
+    if spec.mist then
+        -- Sous tout le reste (le portrait et le fond de la fenêtre la cachent) : elle ne se voit qu'autour.
+        fx.mistMask = owner:CreateMaskTexture()
+        fx.mistMask:SetTexture(Art.dir .. "sunhalo.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        fx.mists = {}
+        for index, layer in ipairs(MIST) do
+            local texture = owner:CreateTexture(nil, "BACKGROUND", nil, -8)
+            texture:SetTexture(Art.dir .. "mist.tga", "REPEAT", "CLAMP")
+            texture:SetBlendMode("ADD")
+            texture:SetVertexColor(light[1], light[2], light[3])
+            texture:SetAlpha(0)
+            texture:AddMaskTexture(fx.mistMask)
+            fx.all[#fx.all + 1] = texture
+            fx.mists[index] = { texture = texture, layer = layer, offset = math.random() }
+        end
+    end
+    for index, glow in ipairs(spec.glows or {}) do
+        local entry = { spec = glow, phase = index * 1.7 }
+        if glow.rays then
+            entry.far = Lit(Art.dir .. "sunrays.tga", 2)
+            entry.near = Lit(Art.dir .. "sunrays.tga", 3)
+        end
+        entry.halo = Lit(Art.dir .. "sunhalo.tga", 4)
+        if glow.medal then -- une image à ses propres couleurs, entre le halo et le cœur
+            entry.medal = owner:CreateTexture(nil, "BACKGROUND", nil, 5)
+            entry.medal:SetTexture(Art.dir .. glow.medal)
+            fx.all[#fx.all + 1] = entry.medal
+        end
+        entry.core = Lit(Art.dir .. "sunhalo.tga", 6)
+        entry.layers = { entry.halo, entry.core }
+        for _, texture in ipairs({ entry.medal or false, entry.far or false, entry.near or false }) do
+            if texture then entry.layers[#entry.layers + 1] = texture end
+        end
+        fx.glows[index] = entry
+        for _ = 1, glow.motes or 0 do
+            fx.motes[#fx.motes + 1] = { texture = Lit(Art.dir .. "mote.tga", 7), glow = glow,
+                age = -math.random() * 2, life = 0 }
+        end
+        for _ = 1, glow.drops or 0 do -- des gouttes qui enflent puis tombent (`fall` : de combien)
+            fx.drops[#fx.drops + 1] = { texture = Lit(Art.dir .. "drop.tga", 7), glow = glow,
+                age = -math.random() * 2.5, life = 0 }
+        end
+    end
+    return fx
+end
+
+local function AnimateFx(parts, elapsed)
+    local art = parts.art
+    local fx = art.fx
+    if not (fx and fx.shown) then return end
+    local now, spec, frame = GetTime(), fx.spec, art.frame
+    local k = Dims.width / Legacy.width -- la taille choisie pour le cadre
+    if fx.breath then fx.breath:SetAlpha(spec.breath * (0.5 + 0.5 * math.sin(now * 1.1))) end
+    local moved = fx.k ~= k
+    fx.k = k
+    if fx.mists then
+        local region = spec.mist
+        if moved then
+            fx.mistMask:ClearAllPoints()
+            fx.mistMask:SetPoint("TOPLEFT", frame, "TOPLEFT", region.x * k, -region.y * k)
+            fx.mistMask:SetSize(region.w * k, region.h * k)
+        end
+        for index, mist in ipairs(fx.mists) do
+            local layer = mist.layer
+            if moved then
+                mist.texture:ClearAllPoints()
+                mist.texture:SetPoint("TOPLEFT", frame, "TOPLEFT", region.x * k, -region.y * k)
+                mist.texture:SetSize(region.w * k, region.h * k)
+            end
+            mist.offset = (mist.offset + elapsed * layer.speed) % 1
+            mist.texture:SetTexCoord(mist.offset, mist.offset + layer.repeats, 0, 1)
+            mist.texture:SetAlpha(region.alpha * layer.gain * (0.8 + 0.2 * math.sin(now * 0.7 + index * 2)))
+        end
+    end
+    for _, entry in ipairs(fx.glows) do
+        local glow, t = entry.spec, now + entry.phase
+        local size = glow.size * k
+        if moved then
+            for _, texture in ipairs(entry.layers) do
+                texture:ClearAllPoints()
+                texture:SetPoint("CENTER", frame, "TOPLEFT", glow.x * k, -glow.y * k)
+            end
+        end
+        if entry.far then
+            entry.far:SetSize(size * 3, size * 3)
+            entry.far:SetRotation(t * 0.1)
+            entry.far:SetAlpha(0.24 + 0.08 * math.sin(t * 1.3))
+            entry.near:SetSize(size * 2.1, size * 2.1)
+            entry.near:SetRotation(-t * 0.18)
+            entry.near:SetAlpha(0.38 + 0.12 * math.sin(t * 2.1))
+        end
+        local halo = size * 1.9 * (1 + 0.07 * math.sin(t * 2.4))
+        entry.halo:SetSize(halo, halo)
+        entry.halo:SetAlpha(0.42 * (glow.halo or 1))
+        entry.core:SetSize(size * 0.9, size * 0.9)
+        entry.core:SetAlpha((0.4 + 0.25 * math.sin(t * 3)) * (glow.core or 1))
+        if entry.medal then entry.medal:SetSize(size, size) end
+    end
+    for _, mote in ipairs(fx.motes) do
+        mote.age = mote.age + elapsed
+        if mote.age >= mote.life then
+            mote.age = 0
+            mote.life = 1.2 + math.random() * 1.4
+            mote.dx = (math.random() - 0.5) * mote.glow.size * 0.9
+            mote.sway = (math.random() - 0.5) * 6
+            mote.rise = (mote.glow.rise or 18) * (0.6 + math.random() * 0.6)
+            mote.peak = 0.4 + math.random() * 0.5
+            local size = (2.5 + math.random() * 3) * k
+            mote.texture:SetSize(size, size)
+        end
+        if mote.age < 0 then
+            mote.texture:SetAlpha(0)
+        else
+            local along = mote.age / mote.life
+            mote.texture:ClearAllPoints()
+            mote.texture:SetPoint("CENTER", frame, "TOPLEFT", (mote.glow.x + mote.dx + mote.sway * along) * k,
+                -(mote.glow.y - mote.rise * along) * k)
+            mote.texture:SetAlpha(mote.peak * math.sin(math.pi * along))
+        end
+    end -- etincelles
+    -- Les gouttes : chacune enfle sur place (`hang`, la part de sa vie), puis tombe de plus en plus vite et
+    -- s'éteint en bas de sa chute.
+    for _, drop in ipairs(fx.drops) do
+        drop.age = drop.age + elapsed
+        if drop.age >= drop.life then
+            drop.age = 0
+            drop.life = 0.9 + math.random() * 1.1
+            drop.dx = (math.random() - 0.5) * 2 * (drop.glow.spread or drop.glow.size * 0.5)
+            drop.dy = (math.random() - 0.5) * (drop.glow.size * 0.4)
+            drop.fall = (drop.glow.fall or 20) * (0.6 + math.random() * 0.5)
+            drop.hang = 0.2 + math.random() * 0.25
+            drop.peak = 0.55 + math.random() * 0.45
+            drop.size = 3 + math.random() * 2.5
+        end
+        if drop.age < 0 then
+            drop.texture:SetAlpha(0)
+        else
+            local along = drop.age / drop.life
+            local swell = math.min(1, along / drop.hang)
+            local fallen = along > drop.hang and ((along - drop.hang) / (1 - drop.hang)) ^ 2 or 0
+            local size = drop.size * (0.45 + 0.55 * swell) * k
+            drop.texture:SetSize(size, size * 2)
+            drop.texture:ClearAllPoints()
+            drop.texture:SetPoint("CENTER", frame, "TOPLEFT", (drop.glow.x + drop.dx) * k,
+                -(drop.glow.y + drop.dy + drop.fall * fallen) * k)
+            drop.texture:SetAlpha(drop.peak * (1 - fallen ^ 3))
+        end
+    end
+end
+
 local function Sparkle(parts, elapsed)
     local art = parts.art
     local ring = Dims.ring
-    for _, mote in ipairs(art.motes) do
+    for index = 1, art.moteCount or MOTES do
+        local mote = art.motes[index]
         mote.age = mote.age + elapsed
         if mote.age >= mote.life then
             SpawnMote(mote)
@@ -473,11 +656,13 @@ local function Sparkle(parts, elapsed)
             local angle = mote.angle + mote.turn * mote.age
             local radius = (mote.start + mote.drift * along) * ring
             mote.texture:ClearAllPoints()
+            -- `ringDrift` : elles montent (1, par défaut) ou tombent (négatif : le poison du voleur).
             mote.texture:SetPoint("CENTER", art.portrait, "CENTER", math.cos(angle) * radius,
-                math.sin(angle) * radius + mote.rise * along * ring)
+                math.sin(angle) * radius + mote.rise * (art.ringDrift or 1) * along * ring)
             mote.texture:SetAlpha(mote.peak * math.sin(math.pi * along))
         end
     end
+    AnimateFx(parts, elapsed)
 end
 
 local FitName -- définie plus bas, avec les textes des cadres plats ; LegacyTexts s'en sert
@@ -533,7 +718,7 @@ local function BuildLegacy(parts, owner)
     -- Les particules : au-dessus du cadre peint, sous les textes. Un petit cadre à nous les anime à chaque
     -- image tant que le cadre du joueur est à l'écran ; à la première erreur il s'arrête, sans rien casser.
     art.motes = {}
-    for index = 1, MOTES do
+    for index = 1, MOTES_MAX do
         local texture = Layer(-1)
         texture:SetTexture(Art.dir .. "mote.tga")
         texture:SetBlendMode("ADD")
@@ -632,7 +817,8 @@ local portraitStale = true -- le portrait est à redemander au jeu
 local function DressLegacy(parts)
     local art = parts.art
     if not (art and art.placed) then return end
-    local theme = M.db.painted and art.theme or nil
+    -- Le thème suit la forme (la forme d'ombre du prêtre a sa déclinaison) : relu à chaque passage.
+    local theme = M.db.painted and Art.Active(art.theme) or nil
     local key = theme and theme.dir or Dims.neutral
     if art.key ~= key then
         art.key = key
@@ -664,12 +850,32 @@ local function DressLegacy(parts)
     local sparkle = theme ~= nil and M.db.particles and true or false
     if art.sparkle ~= sparkle or art.sparkleKey ~= key then
         art.sparkle, art.sparkleKey = sparkle, key
-        local light = theme and theme.light or NEUTRAL_TINT
-        for _, mote in ipairs(art.motes) do
+        local light = theme and (theme.ringColor or theme.light) or NEUTRAL_TINT
+        art.moteCount = math.min(MOTES_MAX, theme and theme.ringMotes or MOTES)
+        art.ringDrift = theme and theme.ringDrift or 1
+        for index, mote in ipairs(art.motes) do
             mote.texture:SetVertexColor(light[1], light[2], light[3])
-            mote.texture:SetShown(sparkle)
+            mote.texture:SetShown(sparkle and index <= art.moteCount)
         end
         art.driver:SetShown(sparkle)
+        -- Les lumières animées du thème, s'il en a : un jeu de couches par thème (la forme d'ombre a le
+        -- sien), créé à sa première venue ; à la première erreur il est abandonné. Celui d'avant se retire.
+        if art.fx then
+            art.fx.shown = false
+            for _, texture in ipairs(art.fx.all) do texture:Hide() end
+        end
+        art.fxSets = art.fxSets or {}
+        if sparkle and theme.fx and art.fxSets[key] == nil then
+            local ok, result = pcall(BuildFx, parts, theme)
+            art.fxSets[key] = ok and result or false
+            if not ok then Step(parts.label .. " : lumières", error, result) end
+        end
+        art.fx = sparkle and art.fxSets[key] or nil
+        if art.fx then
+            art.fx.shown = true
+            art.fx.k = nil
+            for _, texture in ipairs(art.fx.all) do texture:Show() end
+        end
     end
 end
 
@@ -1138,7 +1344,7 @@ function M:Status(arg)
     if arg == "particules" then
         self.db.particles = not self.db.particles
         self:Refresh()
-        return ns.Print("cadres : particules autour du portrait " .. (self.db.particles and "allumées." or "éteintes."))
+        return ns.Print("cadres : particules et lumières animées du cadre " .. (self.db.particles and "allumées." or "éteintes."))
     end
     if arg == "peints" then
         self.db.painted = not self.db.painted
@@ -1188,7 +1394,8 @@ M.commands = {
 
 local EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED", "UNIT_PET", "UNIT_FACTION", "UNIT_DISPLAYPOWER", "UNIT_LEVEL",
-    "UNIT_CLASSIFICATION_CHANGED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE" }
+    "UNIT_CLASSIFICATION_CHANGED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
+    "UPDATE_SHAPESHIFT_FORM" } -- la forme d'ombre change le thème du cadre ; sinon le battement s'en charge
 
 function M:OnEnable()
     for _, event in ipairs(EVENTS) do self:RegisterEvent(event) end

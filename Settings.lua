@@ -553,7 +553,7 @@ local GROUPS = {
             local function painted() return Db("UnitFrames").painted end
             pane:Check("Cadre peint au thème de la classe (sinon neutre, mêmes dimensions)", painted, Flip(painted, "cadres", "peints"))
             local function sparkle() return Db("UnitFrames").particles end
-            pane:Check("Particules de lumière autour du portrait (cadre peint)", sparkle, Flip(sparkle, "cadres", "particules"))
+            pane:Check("Cadre animé : particules et lumières (cadre peint)", sparkle, Flip(sparkle, "cadres", "particules"))
             pane:Slider("Taille de ton cadre", 60, 130, 5, function() return math.floor((Db("UnitFrames").scale or 1) * 100 + 0.5) end,
                 function(percent) Run("cadres", "taille " .. percent) end, function(percent) return percent .. " %" end)
             pane:Note("La cible et le focus gardent le cadre du jeu.")
@@ -602,9 +602,16 @@ local GROUPS = {
                 .. "graphique « IPS max. à l'avant-plan » ; le curseur reste celui du jeu.", 2)
             pane:Action("Option du jeu", "basculer", function() Run("ips", "bascule") end)
         end },
+        { title = "Barre d'incantation", module = "Cast", text = "Ta barre d'incantation, habillée selon l'école de magie du sort.", build = function(pane)
+            pane:Note("Arcanes, feu, givre, nature, ombre, sacré, et un habillage neutre pour le reste. Deux rails et "
+                .. "un embout à chaque bout, rien au-dessus ni au-dessous. Pour la déplacer : /ljw unlock.", 2)
+            local function stock() return Db("Cast").hideStock end
+            pane:Check("Cacher la barre d'incantation du jeu", stock, Flip(stock, "incantation", "jeu"))
+            pane:Action("Incantation d'essai (école suivante)", "lancer", function() Run("incantation", "test") end)
+        end },
         { title = "Barre de récolte", module = "Gather", text = "Une barre d'incantation peinte, quand tu cueilles, mines ou dépèces.", build = function(pane)
-            pane:Note("Elle vient pendant la récolte, avec un habillage par métier, et s'efface quand c'est pris. Ta barre "
-                .. "d'incantation habituelle n'est pas touchée. Pour la déplacer : /ljw unlock.", 2)
+            pane:Note("Elle vient pendant la récolte, avec un habillage par métier, à la place de la barre d'incantation. "
+                .. "La barre du jeu est cachée pendant la récolte.", 2)
             pane:Action("Cueillette d'essai", "lancer", function() Run("cueillette", "test") end)
             pane:Action("Minage d'essai", "lancer", function() Run("cueillette", "test minage") end)
             pane:Action("Dépeçage d'essai", "lancer", function() Run("cueillette", "test depecage") end)

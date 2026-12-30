@@ -304,16 +304,18 @@ end
 -- Met une section à l'habillage voulu : peinte au thème donné, ou plate comme avant (pas de thème).
 -- La section prend la taille de l'ouverture du cadre peint ; les barres du jeu deviennent invisibles et ne
 -- servent plus qu'à découvrir l'image (voir ResourceArt.lua).
+-- Un habillage par thème, créé à sa première venue et gardé : le thème peut changer en jeu (la forme
+-- d'ombre du prêtre a le sien), l'habillage d'avant se retire alors.
 local function Dress(section, theme)
-    if theme and not section.paint and not section.paintFailed then
+    section.paints = section.paints or {}
+    if theme and section.paints[theme] == nil then
         local paint, problem = Art.New(section, theme, section.bar, section.spend)
-        section.paint = paint
-        if not paint then
-            section.paintFailed = true
-            M.lastError = "habillage peint : " .. tostring(problem)
-        end
+        section.paints[theme] = paint or false
+        if not paint then M.lastError = "habillage peint : " .. tostring(problem) end
     end
-    local paint = theme and section.paint or nil
+    local paint = theme and section.paints[theme] or nil
+    if section.paint and section.paint ~= paint then section.paint:SetShown(false) end
+    section.paint = paint
     local on = paint ~= nil
     section.painted = on
     section.width = on and paint.width or BAR_WIDTH
@@ -335,12 +337,12 @@ local function Dress(section, theme)
     local color = section.color
     section.bar:SetStatusBarColor(color[1], color[2], color[3], on and 0 or 1)
     if section.spend then section.spend:SetStatusBarColor(SPEND[1], SPEND[2], SPEND[3], on and 0 or 1) end
-    if section.paint then section.paint:SetShown(on) end
+    if paint then paint:SetShown(true) end
     section.over:SetFrameLevel((on and paint.top or section.bar):GetFrameLevel() + 1)
     if section.flatStrip then
         -- Le liseré de la règle est celui de l'habillage ; les textes des côtés s'écartent des ornements.
         section.flatStrip:Hide()
-        if section.paint then section.paint.strip:Hide() end
+        if paint then paint.strip:Hide() end
         section.strip = on and paint.strip or section.flatStrip
         section.seconds:ClearAllPoints()
         section.seconds:SetPoint("RIGHT", section, "LEFT", -(SIDE_GAP + (on and paint.padLeft or 0)), 0)
@@ -356,12 +358,23 @@ end
 -- Habille les barres au thème de la classe (demande de LJ, 2026-12-29) : mana, énergie et rage.
 function M:Skin()
     local _, class = UnitClass("player")
-    local theme = self.db.painted and Art and Art.ForBar(class) or nil
+    local theme = self.db.painted and Art and Art.Active(Art.ForBar(class)) or nil
     self.theme = theme
     Dress(self.mana, theme)
     Dress(self.energy, theme)
     Dress(self.rage, theme)
     self.manaShown = nil -- les tailles ont pu changer : Layout repose les sections
+end
+
+-- Le thème suit la forme : la forme d'ombre du prêtre a sa déclinaison (Art.Active). Relu à l'événement de
+-- changement de forme et, faute de savoir si le jeu le donne au prêtre, deux fois par seconde.
+function M:FollowForm()
+    if not (self.db.painted and Art and self.theme) then return end
+    local _, class = UnitClass("player")
+    if Art.Active(Art.ForBar(class)) == self.theme then return end
+    self:Skin()
+    self:Layout()
+    if self.manaShown then self:ShowMana() end
 end
 
 function M:Flash(section)
@@ -438,7 +451,10 @@ function M:ShowMana()
         pcall(section.bar.SetValue, section.bar, mana)
     end
     if not pcall(section.text.SetFormattedText, section.text, "%d / %d", mana, max) then section.text:SetText("") end
-    if section.painted then section.paint:SetFull(mana, max) end
+    if section.painted then
+        section.paint:SetFull(mana, max)
+        section.paint:SetCharge(Art.PowerAlpha("player", MANA)) -- l'éclat du soleil de gauche suit le mana
+    end
 end
 
 function M:ShowRegen(inRule)
@@ -473,7 +489,10 @@ end
 function M:ShowRage(max)
     local section, rage = self.rage, UnitPower("player", RAGE)
     Fill(section, rage, max)
-    if section.painted then section.paint:SetFull(rage, max) end
+    if section.painted then
+        section.paint:SetFull(rage, max)
+        section.paint:SetCharge(Art.PowerAlpha("player", RAGE)) -- la barre chauffe avec la rage
+    end
 end
 
 -- Chaque image : le liseré et les secondes de la règle, qui sont nos propres nombres. Les ressources et la
@@ -496,7 +515,13 @@ function M:Tick(elapsed)
     local now = GetTime()
     for _, section in ipairs(self.dressed) do
         if section.painted and section:IsShown() then
-            if ended and section == mana then section.paint:Flash() end
+            if section == mana then
+                section.paint:SetRule(inRule)
+                if ended then
+                    section.paint:Flash()
+                    section.paint:Wake()
+                end
+            end
             section.paint:Animate(elapsed, now)
         end
     end
@@ -516,6 +541,7 @@ function M:Tick(elapsed)
     self.sinceRegen = self.sinceRegen + elapsed
     if self.sinceRegen >= REGEN_EVERY or inRule ~= self.wasInRule then
         self.sinceRegen, self.wasInRule = 0, inRule
+        self:FollowForm()
         if self.manaShown then self:ShowRegen(inRule) end
         -- Rappelé régulièrement : le jeu peut remettre ses barres visibles, et un druide change de forme.
         if self.db.hideGameBars or self.gameBarsHidden then
@@ -549,6 +575,7 @@ function M:OnEvent(event, _, _, spellID)
         if select(CASTING_SPELL, UnitCastingInfo("player")) == nil then self:SetCastCost(nil) end
         return
     end
+    self:FollowForm()
     self:Layout() -- entrée en jeu, forme, maximum ou type de ressource changé
 end
 
@@ -614,6 +641,12 @@ function M:Command(arg)
     ns.Print(("ressources : position x %d, y %d. /ljw ressource test | jeu | peinte"):format(self.db.x, self.db.y))
     print("  habillage : " .. (not self.db.painted and "plat (choisi)"
         or (self.theme and "peint, thème " .. self.theme.dir or "plat, ta classe n'a pas encore de thème")))
+    local _, class = UnitClass("player")
+    local base = Art and Art.ForBar(class)
+    if base and base.forms then -- le thème change avec la forme : ce que le jeu en dit
+        local form = Art.Form()
+        print("  forme lue : " .. (form and tostring(form) or "aucune") .. " (28 = forme d'ombre, thème « priestshadow »)")
+    end
     print("  mana : " .. (maxMana and ("maximum %d ; règle des 5 s %s"):format(maxMana,
         fsrUntil > GetTime() and "en cours" or "inactive") or "ce personnage n'en a pas, barre cachée"))
     print("  énergie : " .. (maxEnergy and ("maximum %d, %d points de combo"):format(maxEnergy, POINTS)
