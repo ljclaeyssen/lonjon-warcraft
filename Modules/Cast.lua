@@ -54,7 +54,7 @@ local SCHOOLS = {
         -- nombres. Elle sort de 114 pixels de toile à gauche de l'ouverture, un peu plus que la peinte (95).
         theme = Theme("shadow", 18, 17, 32, 0.07, { 0.78, 0.6, 1 }),
         flames = { sheet = ns.ResourceArt.dir .. "shadow\\flame.tga", columns = 8, rows = 8, fps = 36, shift = 26,
-            cell = 128, base = { 112, 64 }, foot = 205, halo = { 0.47, 0.16, 1 }, grow = 0.42, motes = 4, burst = 8 } },
+            cell = 128, base = { 112, 64 }, foot = 205, halo = { 0.47, 0.16, 1 }, long = { 0.9, 1.15 }, tall = { 0.9, 1 }, grow = 0.25, motes = 4, burst = 44 } },
     { key = "frost", bit = 16, title = "Givre", words = { "givre" }, flat = { 0.4, 0.75, 1 },
         theme = Theme("frost", 19, 19, 39, 0.07, { 0.75, 0.92, 1 }) },
     { key = "nature", bit = 8, title = "Nature", words = { "nature" }, flat = { 0.3, 0.85, 0.4 },

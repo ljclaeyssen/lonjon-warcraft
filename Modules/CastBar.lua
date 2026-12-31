@@ -28,9 +28,32 @@
 -- code montre une vignette après l'autre. La flamme est sous l'image du cadre : son pied est caché par
 -- l'embout. Celle de droite est le miroir de celle de gauche, décalée dans la boucle. Avec elles : un halo
 -- qui respire, des étincelles qui s'en échappent, et l'embrasement (LJ : « mettre un embrasement quand tu es
--- à fond ») : à la réussite les flammes enflent, blanchissent et crachent une gerbe d'étincelles, le
--- temps que la barre s'efface. Hors embrasement, rien ne dépasse des rails ; pendant, la flamme les dépasse.
--- Non constaté sur ce client : Texture:SetDesaturated (la copie claire de l'embrasement).
+-- à fond ») : à la réussite les flammes enflent, virent au lilas vif et crachent une gerbe d'étincelles, le
+-- temps que la barre s'efface.
+-- Pas de blanc (LJ : « il faut que tout passe au lilas, pas de blanc ») : la flamme n'est pas éclaircie par
+-- addition, qui blanchit son pied déjà clair ; un aplat lilas, découpé à sa forme par un masque qui lit la
+-- même vignette, est posé dessus en fondu normal.
+-- Elles grossissent avec l'incantation (LJ : « qu'elles aient l'état initial qu'elles ont maintenant et
+-- qu'elles deviennent de plus en plus grosses quand le cast avance », puis « fais-les partir 10 plus petit
+-- au début du cast, et 15 plus grandes à la fin », et « le fait qu'elle déborde sur les côtés, c'est pas
+-- beau ») : `fx.long` et `fx.tall` donnent leur longueur et leur hauteur au début et à la fin de
+-- l'incantation, en parts de leur taille de base. En longueur elles vont de 90 % à 115 % ; en hauteur de
+-- 90 % à 100 %, la hauteur de l'embout : elles ne dépassent donc jamais des rails pendant l'incantation.
+-- L'embrasement vient par-dessus, en longueur seulement (LJ : « faut jamais que ça dépasse, sinon ça va faire
+-- moche ») : ni la flamme, ni son halo, ni ses étincelles ne sortent des rails, à aucun moment. Quand le jeu
+-- masque les bornes de l'incantation, elles grossissent au temps écoulé depuis son début.
+-- Les étincelles d'ombre (LJ : « laisser quelques petites particules d'ombre, un peu comme un petit feu
+-- d'artifice, qui pourraient même rester 0,5 seconde après la disparition de la castbar ») : la gerbe de
+-- l'embrasement est portée par un cadre à part, qui n'est pas un enfant de la barre et ne s'efface donc pas
+-- avec elle. Les étincelles s'éteignent une demi-seconde après la barre (`LINGER`). Elles sont lancées comme
+-- celles d'une forge (LJ : « un peu comme une gerbe d'étincelles dans les films sur une forge, qu'on voie
+-- que ça a été lancé ; pas plus nombreuses, ça ferait sapin de Noël, mais plus loin et dans un peu plus de
+-- directions ») : en éventail vers l'extérieur, vite, freinées par l'air, puis elles retombent. Elles seules
+-- sortent de la bande des rails. Puis, après les avoir vues en jeu (« si c'est comme ça, tu peux les faire
+-- vachement plus nombreuses et vachement plus imposantes, là on a l'impression qu'il y a rien qui part ») :
+-- 44 par flamme au lieu de 16, deux fois plus grosses, plus claires, lancées plus fort.
+-- Non constaté par nous sur ce client : un masque décalé par SetTexCoord (OpulentCastingBars, installé chez
+-- LJ, s'en sert). Si le client ne le permet pas, l'embrasement se fait sans changement de teinte.
 --
 -- La barre du jeu : LJ, capture du 2026-12-29, « la castbar blizz se met par défaut au-dessus de notre
 -- beau travail ». Tant qu'un module le demande, les barres d'incantation du joueur que le jeu connaît
@@ -228,13 +251,18 @@ end
 local Flames = {}
 Flames.__index = Flames
 
-local EMBER_COLOR = { 0.84, 0.67, 1 }
-local HOT_TINT = { 0.62, 1, 0.62 } -- la copie grise ajoutée par-dessus : un peu de vert, sinon le violet vire au rose
+local EMBER_COLOR = { 0.72, 0.48, 1 } -- violet franc : ajoutées sur la flamme, elles ne blanchissent pas
+local SPARK_LIGHT, SPARK_DEEP = { 0.88, 0.7, 1 }, { 0.56, 0.3, 1 } -- la gerbe va du lilas clair au violet
+local LINGER = 0.5                   -- ce que la gerbe dure après la disparition de la barre
+local SPARK_DRAG, SPARK_FALL = 2.2, 110 -- le frein de l'air (par seconde) et la chute (unités par seconde carrée)
+local HOT_COLOR = { 0.84, 0.63, 1 } -- le lilas vif de l'embrasement
+local HOT_ALPHA = 0.6               -- sa part au plus fort : les nuances de la flamme se devinent encore
 
 -- `fx` : { sheet = la planche, columns, rows = ses vignettes, fps, cell = le côté d'une vignette en pixels de
 -- toile, base = le pied de la flamme dans la vignette (à mi-hauteur), foot = l'abscisse de ce pied sur la toile,
--- shift = le décalage de la flamme de droite dans la boucle, halo = la couleur du halo, grow = de combien la
--- flamme enfle à l'embrasement, motes et burst = étincelles permanentes et de la gerbe, par flamme }.
+-- shift = le décalage de la flamme de droite dans la boucle, halo = la couleur du halo, long et tall = la
+-- longueur et la hauteur de la flamme au début et à la fin de l'incantation (1 : sa taille de base), grow = de
+-- combien elle enfle en plus à l'embrasement, motes et burst = étincelles permanentes et de la gerbe, par flamme }.
 local function BuildFlames(bar, look)
     local fx, hole = look.flames, look.theme.hole
     local scale = look.theme.width / (hole[3] - hole[1])
@@ -247,6 +275,14 @@ local function BuildFlames(bar, look)
         heel = (fx.cell - fx.base[1]) * scale,     -- du pied au bord de la vignette, côté barre
         out = (hole[1] - fx.foot) * scale,         -- du bord de l'ouverture au pied
         sides = {} }, Flames)
+    -- La gerbe : un cadre à part, posé sur la barre sans en être l'enfant ; il ne vit que le temps de la gerbe.
+    local after = CreateFrame("Frame", nil, UIParent)
+    after:SetAllPoints(bar.view)
+    after:SetFrameStrata(bar.view:GetFrameStrata())
+    after:SetFrameLevel(bar.bar:GetFrameLevel() + 9)
+    after:Hide()
+    set.after = after
+    ns.OnUpdate(after, "flammes : gerbe", function() set:Linger(GetTime()) end)
     for index = 1, 2 do
         local side = { motes = {}, burst = {} }
         local halo = host:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -257,21 +293,27 @@ local function BuildFlames(bar, look)
         local flame = host:CreateTexture(nil, "ARTWORK", nil, 2)
         flame:SetTexture(fx.sheet)
         side.flame = flame
-        local hot = host:CreateTexture(nil, "ARTWORK", nil, 3)
-        hot:SetTexture(fx.sheet)
-        hot:SetBlendMode("ADD")
-        if hot.SetDesaturated then hot:SetDesaturated(true) end
-        hot:SetVertexColor(HOT_TINT[1], HOT_TINT[2], HOT_TINT[3])
-        hot:SetAlpha(0)
-        side.hot = hot
+        if host.CreateMaskTexture then
+            local cut = host:CreateMaskTexture()
+            if cut.SetTexCoord then
+                local hot = host:CreateTexture(nil, "ARTWORK", nil, 3)
+                hot:SetColorTexture(HOT_COLOR[1], HOT_COLOR[2], HOT_COLOR[3], 1)
+                hot:SetAlpha(0)
+                cut:SetTexture(fx.sheet, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                cut:SetAllPoints(hot)
+                hot:AddMaskTexture(cut)
+                side.hot, side.cut = hot, cut
+            end
+        end
         for slot = 1, (fx.motes or 0) + (fx.burst or 0) do
-            local texture = host:CreateTexture(nil, "ARTWORK", nil, 4)
+            local steady = slot <= (fx.motes or 0)
+            local texture = (steady and host or after):CreateTexture(nil, "ARTWORK", nil, 4)
             texture:SetTexture(DIR .. "mote.tga")
             texture:SetBlendMode("ADD")
             texture:SetVertexColor(EMBER_COLOR[1], EMBER_COLOR[2], EMBER_COLOR[3])
             texture:SetAlpha(0)
             local mote = { texture = texture, age = -math.random() * 1.5, life = 0 }
-            if slot <= (fx.motes or 0) then side.motes[#side.motes + 1] = mote else side.burst[#side.burst + 1] = mote end
+            if steady then side.motes[#side.motes + 1] = mote else side.burst[#side.burst + 1] = mote end
         end
         set.sides[index] = side
     end
@@ -282,25 +324,80 @@ function Flames:SetShown(shown)
     self.host:SetShown(shown)
 end
 
--- L'embrasement : la gerbe repart du pied de chaque flamme.
+-- L'embrasement : la gerbe part des deux flammes. Chaque étincelle naît quelque part le long de la flamme
+-- (`from`, `y`), est lancée vers l'extérieur dans un éventail de 50 degrés vers le bas à 60 vers le haut
+-- (`vx`, `vy`, en unités par seconde), et vit `life` secondes.
 function Flames:Flare()
     self.flareAt = GetTime()
+    local total = FLARE_TIME + LINGER
     for _, side in ipairs(self.sides) do
         for _, mote in ipairs(side.burst) do
-            mote.reach = 20 + math.random() * 40
-            mote.lift = -18 + math.random() * 39
-            local size = 3.5 + math.random() * 3
+            mote.from = 4 + math.random() * 40
+            mote.y = -9 + math.random() * 18
+            local angle, speed = math.rad(-50 + math.random() * 110), 90 + math.random() * 140
+            mote.vx, mote.vy = speed * math.cos(angle), speed * math.sin(angle)
+            mote.life = total * (0.8 + 0.2 * math.random()) -- presque toutes vont jusqu'au bout
+            mote.peak = 0.85 + math.random() * 0.15
+            mote.beat, mote.phase = 9 + math.random() * 9, math.random() * 6.28
+            local size = 4 + math.random() * 6 + (math.random() < 0.15 and 4 or 0) -- quelques grosses
             mote.texture:SetSize(size, size)
+            local deep = math.random()
+            mote.texture:SetVertexColor(SPARK_LIGHT[1] + (SPARK_DEEP[1] - SPARK_LIGHT[1]) * deep,
+                SPARK_LIGHT[2] + (SPARK_DEEP[2] - SPARK_LIGHT[2]) * deep, 1)
+        end
+    end
+    self.after:Show()
+end
+
+-- La gerbe, à chaque image tant qu'elle dure : l'élan freiné par l'air, la chute, un scintillement, puis
+-- l'extinction sur la fin de la vie de chaque étincelle.
+function Flames:Linger(now)
+    local since = now - self.flareAt
+    if since >= FLARE_TIME + LINGER then return self.after:Hide() end
+    local flown = (1 - math.exp(-SPARK_DRAG * since)) / SPARK_DRAG -- le chemin fait par unité de vitesse de départ
+    local fallen = 0.5 * SPARK_FALL * since * since
+    local rise = math.min(1, since / 0.12) -- elles s'allument en s'écartant : entassées au départ, elles feraient du blanc
+    for index, side in ipairs(self.sides) do
+        local way, corner = index == 1 and -1 or 1, index == 1 and "LEFT" or "RIGHT"
+        for _, mote in ipairs(side.burst) do
+            local along = mote.life and since / mote.life or 1
+            if along >= 1 then
+                mote.texture:SetAlpha(0)
+            else
+                local fade = along < 0.65 and 1 or 1 - (along - 0.65) / 0.35
+                mote.texture:ClearAllPoints()
+                mote.texture:SetPoint("CENTER", self.anchor, corner,
+                    way * (self.out + mote.from + mote.vx * flown), mote.y + mote.vy * flown - fallen)
+                mote.texture:SetAlpha(mote.peak * fade * rise * (0.7 + 0.3 * math.sin(now * mote.beat + mote.phase)))
+            end
         end
     end
 end
 
--- À chaque image : la vignette suivante, le halo qui respire, les étincelles, et l'embrasement qui retombe.
-function Flames:Animate(now, elapsed)
+-- L'avancement de l'incantation, de 0 à 1 ; rien ne bouge plus une fois qu'elle est arrêtée.
+local SWELL_TIME = 1.2 -- bornes masquées : les deux tiers de la croissance sont faits en ce temps
+
+local function Progress(cast, now)
+    if not cast then return 0 end
+    if cast.won then return 1 end
+    local at = cast.endAt or now
+    if not cast.secret and type(cast.startMS) == "number" then
+        local span = cast.endMS - cast.startMS
+        return span > 0 and math.max(0, math.min(1, (at * MS - cast.startMS) / span)) or 0
+    end
+    return 1 - math.exp(-math.max(0, at - (cast.beganAt or at)) / SWELL_TIME)
+end
+
+-- À chaque image : la vignette suivante, la taille qui suit l'incantation, le halo qui respire, les
+-- étincelles, et l'embrasement qui retombe. `cast` : l'incantation en cours, ou rien.
+function Flames:Animate(now, elapsed, cast)
     local fx = self.fx
     local flare = math.max(0, 1 - (now - self.flareAt) / FLARE_TIME)
-    local grow = 1 + (fx.grow or 0) * flare
-    local size = self.cell * grow
+    local done = Progress(cast, now)
+    local span, rise = fx.long or { 1, 1 }, fx.tall or { 1, 1 }
+    local grow = span[1] + (span[2] - span[1]) * done + (fx.grow or 0) * flare -- en longueur
+    local long = self.cell * grow
+    local tall = self.cell * (rise[1] + (rise[2] - rise[1]) * done) -- jamais plus haut que l'embout
     local step = math.floor(now * fx.fps)
     local inset = 0.5 / (fx.cell * fx.columns) -- un demi-pixel : la vignette voisine ne bave pas
     for index, side in ipairs(self.sides) do
@@ -314,16 +411,18 @@ function Flames:Animate(now, elapsed)
         local x = way * (self.out - self.heel * grow)
         local flame, hot, halo = side.flame, side.hot, side.halo
         flame:SetTexCoord(left, right, top, bottom)
-        flame:SetSize(size, size)
+        flame:SetSize(long, tall)
         flame:ClearAllPoints()
         flame:SetPoint(point, self.anchor, corner, x, 0)
-        hot:SetTexCoord(left, right, top, bottom)
-        hot:SetSize(size, size)
-        hot:ClearAllPoints()
-        hot:SetPoint(point, self.anchor, corner, x, 0)
-        hot:SetAlpha(math.min(1, 1.3 * flare))
+        if hot then
+            side.cut:SetTexCoord(left, right, top, bottom)
+            hot:SetSize(long, tall)
+            hot:ClearAllPoints()
+            hot:SetPoint(point, self.anchor, corner, x, 0)
+            hot:SetAlpha(HOT_ALPHA * math.min(1, 1.3 * flare))
+        end
         local breath = 1 + 0.06 * math.sin(now * 2.4 + index)
-        halo:SetSize(size * 1.25 * breath, size * 0.85 * breath)
+        halo:SetSize(long * 1.25 * breath, tall * 0.6) -- en hauteur il reste entre les rails
         halo:ClearAllPoints()
         halo:SetPoint("CENTER", self.anchor, corner, way * (self.out + self.cell * 0.32 * grow), 0)
         halo:SetAlpha(math.min(1, 0.4 + 0.08 * math.sin(now * 3.1 + index * 2) + 0.5 * flare))
@@ -333,7 +432,7 @@ function Flames:Animate(now, elapsed)
                 mote.age = 0
                 mote.life = 1 + math.random() * 0.9
                 mote.x = 10 + math.random() * 16
-                mote.y = -6 + math.random() * 12
+                mote.y = -9 + math.random() * 12
                 mote.peak = 0.5 + math.random() * 0.4
                 local dot = 3 + math.random() * 2.5
                 mote.texture:SetSize(dot, dot)
@@ -343,18 +442,8 @@ function Flames:Animate(now, elapsed)
             else
                 local along = mote.age / mote.life
                 mote.texture:ClearAllPoints()
-                mote.texture:SetPoint("CENTER", self.anchor, corner, way * (self.out + mote.x + 14 * along), mote.y + 10 * along)
+                mote.texture:SetPoint("CENTER", self.anchor, corner, way * (self.out + (mote.x + 14 * along) * grow), mote.y + 8 * along)
                 mote.texture:SetAlpha(mote.peak * math.sin(math.pi * along))
-            end
-        end
-        for _, mote in ipairs(side.burst) do -- la gerbe de l'embrasement
-            if flare > 0 and mote.reach then
-                local away = (1 - flare) ^ 0.6
-                mote.texture:ClearAllPoints()
-                mote.texture:SetPoint("CENTER", self.anchor, corner, way * (self.out + 10 + mote.reach * away), mote.lift * away)
-                mote.texture:SetAlpha(math.min(1, 1.6 * flare))
-            else
-                mote.texture:SetAlpha(0)
             end
         end
     end
@@ -366,7 +455,7 @@ local function Update(self, view, elapsed)
     local now = GetTime()
     if self.paint then self.paint:Animate(elapsed, now) end
     if self.radiance then self.radiance:Animate(now, self.cast) end
-    if self.flames then self.flames:Animate(now, elapsed) end
+    if self.flames then self.flames:Animate(now, elapsed, self.cast) end
     local cast = self.cast
     if not cast then
         if not self.unlocked then self:Clear() end
@@ -492,7 +581,9 @@ function CastBar:Begin(look, name, startMS, endMS, info)
     if not pcall(self.bar.SetMinMaxValues, self.bar, startMS, endMS) then return false end
     self:Dress(look)
     info = info or {}
-    self.cast = { look = look, spellID = info.spellID, test = info.test, channel = info.channel,
+    -- Le début, gardé quand la même incantation reprend après un coup reçu : les flammes ne repartent pas de zéro.
+    local beganAt = self.cast and not self.cast.endAt and self.cast.beganAt or GetTime()
+    self.cast = { look = look, beganAt = beganAt, spellID = info.spellID, test = info.test, channel = info.channel,
         startMS = startMS, endMS = endMS, secret = secret, checked = 0 }
     self.bar:SetValue(GetTime() * MS)
     self.name:SetText(name)
