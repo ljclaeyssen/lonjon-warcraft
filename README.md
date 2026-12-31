@@ -25,7 +25,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Crafts à recharge** : étoffe lunaire, tamis à sel, barre d'arcanite, pour tous tes personnages.
 - **Buffs reçus** : un son et une carte quand un buff arrive.
 - **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
-- **Barre d'incantation** : la barre d'incantation du joueur, habillée selon l'école de magie du sort (arcanes, feu, givre, nature, ombre, sacré, neutre), sans ornement au-dessus ni au-dessous ; la barre du jeu est cachée.
+- **Barre d'incantation** : la barre d'incantation du joueur, habillée selon l'école de magie du sort (arcanes, feu, givre, nature, ombre, sacré, neutre), sans ornement au-dessus ni au-dessous ; la barre du jeu est cachée. La barre d'ombre porte une flamme animée à chaque bout, qui s'embrase quand l'incantation réussit.
 - **Fenêtre de récolte** : une fenêtre peinte qui ne vient que pendant une récolte (herboristerie, minage, dépeçage), sur le schéma des fenêtres de métier : l'icône du sort dans un médaillon, puis une plaque avec le nom, la jauge de l'incantation et le temps restant. La barre du jeu est cachée pendant ce temps.
 - **IPS max. à Zul'Farrak** : dans ce donjon seulement, une petite fenêtre pour cocher ou décocher l'option graphique « IPS max. à l'avant-plan ».
 

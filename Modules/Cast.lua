@@ -48,7 +48,13 @@ local SCHOOLS = {
     { key = "arcane", bit = 64, title = "Arcanes", words = { "arcanes", "arcane" }, flat = { 0.8, 0.4, 1 },
         theme = Theme("arcane", 21, 21, 77, 0.08, { 0.92, 0.6, 1 }) },
     { key = "shadow", bit = 32, title = "Ombre", words = { "ombre" }, flat = { 0.5, 0.3, 0.9 },
-        theme = Theme("shadow", 18, 17, 95, 0.07, { 0.78, 0.6, 1 }) },
+        -- Les flammes des deux bouts ne sont plus peintes dans le cadre (LJ, 2026-12-31 : « une flamme un peu
+        -- similaire mais totalement animée ») : le cadre s'arrête à ses embouts (32 de débord au lieu de 95) et
+        -- Modules/CastBar.lua joue la flamme calculée par tasks/barres/outils/flamme_ombre.py, qui donne ces
+        -- nombres. Elle sort de 114 pixels de toile à gauche de l'ouverture, un peu plus que la peinte (95).
+        theme = Theme("shadow", 18, 17, 32, 0.07, { 0.78, 0.6, 1 }),
+        flames = { sheet = ns.ResourceArt.dir .. "shadow\\flame.tga", columns = 8, rows = 8, fps = 36, shift = 26,
+            cell = 128, base = { 112, 64 }, foot = 205, halo = { 0.47, 0.16, 1 }, grow = 0.42, motes = 4, burst = 8 } },
     { key = "frost", bit = 16, title = "Givre", words = { "givre" }, flat = { 0.4, 0.75, 1 },
         theme = Theme("frost", 19, 19, 39, 0.07, { 0.75, 0.92, 1 }) },
     { key = "nature", bit = 8, title = "Nature", words = { "nature" }, flat = { 0.3, 0.85, 0.4 },
