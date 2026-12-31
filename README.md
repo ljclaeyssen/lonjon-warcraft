@@ -14,11 +14,11 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 
 **Affichages**
 - **Stats en combat** : les variations de tes statistiques, à l'écran.
-- **Absorption** : une pile de segments pour l'absorption totale.
+- **Absorption** : une pile de segments pour l'absorption totale ; le long de la pile, un trait courbe qui se vide avec le temps d'Âme affaiblie restant sur soi.
 - **Barre de ressource** : selon le personnage, le mana (régénération, règle des cinq secondes), l'énergie (points de combo en cinq segments) ou la rage, à la même place. Barre peinte au thème de la classe, de même taille pour les neuf classes (cadre, remplissage qui coule, lueur, particules). Le thème du prêtre, barre et cadre du joueur, passe à l'ombre en forme d'ombre.
-- **Litanie de Lumière** : pour le prêtre qui a ce talent, les soins qui l'ont déclenché et la mana rendue (estimée).
-- **Minuteur de fabrication** : le temps restant d'une série de fabrications.
-- **Minuteur de vol** : temps restant et arrêts d'un vol, durée sur la carte de vol.
+- **Litanie de Lumière** : pour le prêtre qui a ce talent, les soins qui l'ont déclenché et la mana rendue (estimée), sur un parchemin peint de vélin sombre, à l'encre d'or, entouré d'un flux de lumière.
+- **Minuteur de fabrication** : le temps restant d'une série de fabrications, dans une fenêtre peinte au métier (l'icône de l'objet dans un médaillon, puis une plaque : nom, un segment par fabrication, compte, temps).
+- **Minuteur de vol** : dans un cadre peint (bois, laiton, rose des vents ailée), la destination, le temps restant, le trajet dessiné avec un point par arrêt, le prochain arrêt et un bouton pour atterrir ; durée sur la carte de vol.
 
 **Alertes**
 - **Réparation** : l'équipement réparé de lui-même chez un marchand, et un rappel en ville quand il est usé.
@@ -26,7 +26,7 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Buffs reçus** : un son et une carte quand un buff arrive.
 - **Réals de Terremine** : en capitale, les donjons qu'il reste à faire aujourd'hui pour les réals ternis.
 - **Barre d'incantation** : la barre d'incantation du joueur, habillée selon l'école de magie du sort (arcanes, feu, givre, nature, ombre, sacré, neutre), sans ornement au-dessus ni au-dessous ; la barre du jeu est cachée.
-- **Barre de récolte** : une barre d'incantation peinte qui ne vient que pendant une récolte, avec un habillage par métier : plantes (feuilles et fleurs), minerai (roche et pépites), peaux (cuir et fourrure).
+- **Fenêtre de récolte** : une fenêtre peinte qui ne vient que pendant une récolte (herboristerie, minage, dépeçage), sur le schéma des fenêtres de métier : l'icône du sort dans un médaillon, puis une plaque avec le nom, la jauge de l'incantation et le temps restant. La barre du jeu est cachée pendant ce temps.
 - **IPS max. à Zul'Farrak** : dans ce donjon seulement, une petite fenêtre pour cocher ou décocher l'option graphique « IPS max. à l'avant-plan ».
 
 **Métiers**
@@ -34,12 +34,13 @@ Tout se règle dans une fenêtre, ouverte par `/ljw` ou par le bouton « LJ » d
 - **Caisses détournées** : le coût de la faveur marchande, caisse par caisse.
 - **Commissions d'artisan** : ce que coûte chaque commission à l'hôtel des ventes (objet demandé plus commission), de la moins chère à la plus chère ; où les livrer, et lesquelles sont déjà faites.
 - **Rouleaux d'étoffe** : rouleau acheté ou étoffes à tisser.
-- **Fenêtre de métier** : la fenêtre du jeu rhabillée, avec la chance de monter en compétence.
+- **Fenêtre de métier** : la fenêtre du jeu rhabillée, avec la chance de monter en compétence. Son cadre peint est un établi d'artisan, le même pour tous les métiers, avec un cartouche par métier sur le contour ; celui du métier ouvert s'allume.
 - **Recettes à apprendre** : les recettes qui te manquent dans le métier ouvert, et où les obtenir (entraîneur, marchand, butin, quête).
 
 **Interface** (les fenêtres du jeu rhabillées, pas remplacées)
 - Cadre du joueur façon cadre d'origine (portrait du jeu dans un anneau, nom, vie, ressource), peint au thème de la classe, aux mêmes dimensions pour toutes les classes ; petit cadre du familier. La cible et le focus gardent le cadre du jeu.
 - Micro-menu, barre des sacs, compteur de dégâts, infobulles, fenêtre de discussion.
+- Fenêtres de l'addon : les fenêtres (réglages, caisses, commissions, rouleaux, livres, sorts) ont un cadre peint de noyer et de laiton, les panneaux de suivi un cadre d'acier bleui et d'or. `/ljw fenetres` rend l'aspect d'avant.
 - **Camelote** : les objets gris vendus d'eux-mêmes dès qu'un marchand s'ouvre.
 - **Favoris** : des objets marqués d'un Alt + clic droit (cadre et étoile sur l'icône), verrouillés chez un marchand et pendant un désenchantement, rachetés s'ils partent quand même.
 

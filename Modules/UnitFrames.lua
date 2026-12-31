@@ -43,6 +43,8 @@ local M = ns:NewModule("UnitFrames", {
     painted = true,    -- cadre du joueur peint au thème de la classe, quand elle en a un ; sinon cadre neutre
     scale = 0.85,      -- taille du cadre du joueur (1 = le gabarit tel quel) ; la même pour toutes les classes
     particles = true,  -- particules de lumière autour du portrait, à la couleur de la classe (cadre peint seulement)
+    shadow = 60,       -- opacité de l'ombre portée du cadre et des barres, en pour cent (0 : pas d'ombre)
+    halo = 0,          -- force du halo de couleur des thèmes qui en ont un, en pour cent (0 : pas de halo)
 })
 
 local PANEL, NEUTRAL, CYAN, ROSE = Style.PANEL, Style.NEUTRAL, Style.GOOD, Style.BAD
@@ -468,6 +470,28 @@ end
 -- lumière, deux voiles de volutes (mist.tga) qui défilent lentement en sens contraires, fondus vers les
 -- bords par un masque rond. (Un reflet traversait d'abord le métal ; LJ n'en a pas voulu.)
 local MIST = { { speed = 0.012, repeats = 1, gain = 1 }, { speed = -0.02, repeats = 1.6, gain = 0.65 } }
+local MIST_DENSE = { MIST[1], MIST[2], { speed = 0.017, repeats = 1.3, gain = 0.85 }, { speed = -0.009, repeats = 0.75, gain = 0.75 } }
+-- Les membres qui bougent (LJ, 2026-12-30 : « et les ailes et les tentacules, on pourrait les faire
+-- bouger ? »). Ce qui dépasse de l'anneau à gauche est sorti de l'image du cadre par
+-- tasks/barres/outils/membres.py : le cadre devient un corps (`fx.body`) et des membres (`fx.limbs`, une
+-- vignette chacun, toutes à la même place `fx.limbBox`). Chaque membre est montré en bandes verticales
+-- qui affichent chacune sa tranche de la vignette ; à chaque image, les coordonnées de texture des bandes
+-- sont décalées en hauteur, de rien près de l'anneau (`base`) à `amp` au bout (`tip`) : la vignette se
+-- déforme comme un tissu, sans couture entre les bandes puisque leurs bords partagent le même décalage.
+-- `lag` fait courir une onde de l'anneau vers le bout (les tentacules) ; un `amp` négatif inverse le
+-- mouvement (les deux ailes battent en sens contraires). Non constaté sur ce client : SetTexCoord à huit
+-- valeurs. À la première erreur, le cadre entier revient (ShowLimbs).
+local LIMB_STRIPS = 8
+local SHADOW_DROP = 4.5 -- de combien l'ombre portée du cadre tombe sous lui, en unités du gabarit
+-- Les chaînes (`fx.chains`) : ce qui est souple et courbe ne se déforme pas ainsi. LJ, devant les
+-- tentacules ondulant en bloc : « le mouvement est pas naturel », puis « tente les segments ». Chaque
+-- tentacule est découpé le long de sa propre courbe en pièces rigides (tasks/barres/outils/tentacules.py),
+-- une image carrée par pièce, centrée sur son articulation. À chaque image, chaque articulation tourne un
+-- peu par rapport à la précédente (un balancement lent, une onde qui court de la base vers le bout, le
+-- bout qui s'enroule) ; la pièce est posée là où la chaîne l'amène, et son image est tournée d'autant par
+-- ses coordonnées de texture. La première pièce, la racine, ne tourne pas. Les pièces sont posées sur un
+-- cadre à nous, sous celui qui porte l'anneau (art.under), le bout dessous et la base dessus : le bout de
+-- chaque pièce se fond dans la suivante. La fumée (`smoke`) ne bouge pas, tout au fond.
 
 local function BuildFx(parts, theme)
     local art, spec = parts.art, theme.fx
@@ -483,7 +507,69 @@ local function BuildFx(parts, theme)
         fx.all[#fx.all + 1] = texture
         return texture
     end
-    local frame = Art.dir .. theme.dir .. "\\legacy.tga"
+    local frame = Art.dir .. theme.dir .. "\\" .. ((spec.limbs or spec.chains) and spec.body or "legacy.tga")
+    if spec.shroud then -- la fumée du camouflage : par-dessus le cadre, sous les textes
+        local tint = spec.shroud.color
+        local shroud = { level = 0, check = 0, veils = {}, puffs = {} }
+        local function Smoke(path, horizontal)
+            local texture = owner:CreateTexture(nil, "BACKGROUND", nil, 1)
+            texture:SetTexture(path, horizontal, "CLAMP")
+            texture:SetVertexColor(tint[1], tint[2], tint[3])
+            texture:SetAlpha(0)
+            fx.all[#fx.all + 1] = texture
+            return texture
+        end
+        shroud.mask = owner:CreateMaskTexture()
+        shroud.mask:SetTexture(Art.dir .. "smokering.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        for index, layer in ipairs(MIST) do
+            local texture = Smoke(Art.dir .. "mist.tga", "REPEAT")
+            texture:AddMaskTexture(shroud.mask)
+            shroud.veils[index] = { texture = texture, layer = layer, offset = math.random() }
+        end
+        for index = 1, spec.shroud.puffs or 0 do
+            shroud.puffs[index] = { texture = Smoke(Art.dir .. "puff.tga", "CLAMP"), age = -math.random() * 3, life = 0 }
+        end
+        fx.shroud = shroud
+    end
+    if spec.chains then
+        local chains = spec.chains
+        local host = art.under or owner
+        local dir = Art.dir .. theme.dir .. "\\"
+        fx.chains, fx.limbTextures = {}, {}
+        local function Piece(path, sublevel)
+            -- Sur le cadre du dessous, l'ordre est donné par les sous-couches ; à défaut de ce cadre, tout va
+            -- sous l'anneau à la sous-couche libre, dans l'ordre de création.
+            local texture = host:CreateTexture(nil, "BACKGROUND", nil, host == owner and -4 or sublevel)
+            texture:SetTexture(path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            texture:Hide()
+            fx.all[#fx.all + 1] = texture
+            fx.limbTextures[#fx.limbTextures + 1] = texture
+            return texture
+        end
+        if chains.smoke then fx.smoke = Piece(dir .. chains.smoke, -5) end
+        for index, chain in ipairs(chains.list) do
+            local entry = { spec = chain, segments = {} }
+            for rank = #chain.joints, 1, -1 do -- le bout d'abord : la base passe dessus
+                entry.segments[rank] = Piece(dir .. chain.file .. rank .. ".tga", 2 - rank)
+            end
+            fx.chains[index] = entry
+        end
+    end
+    if spec.limbs then -- sous le cadre, au-dessus de la vie peinte
+        fx.limbs, fx.limbTextures = {}, fx.limbTextures or {}
+        for index, limb in ipairs(spec.limbs) do
+            local entry = { spec = limb, strips = {}, phase = limb.phase or index * 1.3 }
+            for strip = 1, LIMB_STRIPS do
+                local texture = owner:CreateTexture(nil, "BACKGROUND", nil, -4)
+                texture:SetTexture(Art.dir .. theme.dir .. "\\" .. limb.file)
+                texture:Hide()
+                fx.all[#fx.all + 1] = texture
+                fx.limbTextures[#fx.limbTextures + 1] = texture
+                entry.strips[strip] = texture
+            end
+            fx.limbs[index] = entry
+        end
+    end
     if spec.breath then
         fx.breath = Lit(frame, 0)
         fx.breath:SetVertexColor(1, 1, 1) -- ses propres couleurs
@@ -491,14 +577,21 @@ local function BuildFx(parts, theme)
     end
     if spec.mist then
         -- Sous tout le reste (le portrait et le fond de la fenêtre la cachent) : elle ne se voit qu'autour.
+        -- Sur le cadre de l'anneau, donc par-dessus l'ombre portée et les tentacules, qui sont sur le cadre du
+        -- dessous. (Je l'avais un temps passée sous l'ombre ; LJ : « je parlais de mettre ça au-dessus de
+        -- l'ombre portée, une brume ombre comme on avait déjà mis ».) `color` : sa couleur, sinon celle des
+        -- lumières ; `dense` : quatre voiles au lieu de deux.
+        local tint = spec.mist.color or light
         fx.mistMask = owner:CreateMaskTexture()
         fx.mistMask:SetTexture(Art.dir .. "sunhalo.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         fx.mists = {}
-        for index, layer in ipairs(MIST) do
+        for index, layer in ipairs(spec.mist.dense and MIST_DENSE or MIST) do
             local texture = owner:CreateTexture(nil, "BACKGROUND", nil, -8)
             texture:SetTexture(Art.dir .. "mist.tga", "REPEAT", "CLAMP")
-            texture:SetBlendMode("ADD")
-            texture:SetVertexColor(light[1], light[2], light[3])
+            -- `blend` : en addition (une lumière, qui blanchit sur fond clair) ou en fondu normal (une
+            -- couleur posée, qui garde sa teinte sur tous les fonds).
+            texture:SetBlendMode(spec.mist.blend or "ADD")
+            texture:SetVertexColor(tint[1], tint[2], tint[3])
             texture:SetAlpha(0)
             texture:AddMaskTexture(fx.mistMask)
             fx.all[#fx.all + 1] = texture
@@ -542,8 +635,140 @@ local function AnimateFx(parts, elapsed)
     local now, spec, frame = GetTime(), fx.spec, art.frame
     local k = Dims.width / Legacy.width -- la taille choisie pour le cadre
     if fx.breath then fx.breath:SetAlpha(spec.breath * (0.5 + 0.5 * math.sin(now * 1.1))) end
+    if art.glowBase then art.glow:SetAlpha(art.glowBase * (0.82 + 0.18 * math.sin(now * 1.3))) end -- le halo respire
     local moved = fx.k ~= k
     fx.k = k
+    local shroud = fx.shroud
+    if shroud then
+        local def = spec.shroud
+        shroud.check = shroud.check - elapsed
+        if shroud.check <= 0 then -- dix fois par seconde : rien ne dit que le jeu prévienne
+            shroud.check = 0.1
+            shroud.on = Art.Stealthed() or (M.shroudUntil ~= nil and now < M.shroudUntil)
+        end
+        shroud.level = shroud.level + ((shroud.on and 1 or 0) - shroud.level) * math.min(1, elapsed * 3)
+        local level = shroud.level < 0.004 and 0 or shroud.level
+        local size = def.size * k
+        if moved then
+            shroud.mask:ClearAllPoints()
+            shroud.mask:SetPoint("CENTER", frame, "TOPLEFT", def.x * k, -def.y * k)
+            shroud.mask:SetSize(size, size)
+        end
+        for index, veil in ipairs(shroud.veils) do
+            if moved then
+                veil.texture:ClearAllPoints()
+                veil.texture:SetPoint("CENTER", frame, "TOPLEFT", def.x * k, -def.y * k)
+                veil.texture:SetSize(size, size)
+            end
+            veil.offset = (veil.offset + elapsed * veil.layer.speed * 3) % 1
+            veil.texture:SetTexCoord(veil.offset, veil.offset + veil.layer.repeats * 0.6, 0, 1)
+            veil.texture:SetAlpha(def.alpha * level * veil.layer.gain * (0.85 + 0.15 * math.sin(now * 0.9 + index * 2)))
+        end
+        local ring = Legacy.ring
+        for _, puff in ipairs(shroud.puffs) do
+            puff.age = puff.age + elapsed
+            if puff.age >= puff.life then
+                if shroud.on then -- une nouvelle bouffée, sur l'anneau, pas du côté de la fenêtre
+                    puff.age = 0
+                    puff.life = 1.8 + math.random() * 1.6
+                    puff.angle = MOTE_GAP + math.random() * (2 * math.pi - 2 * MOTE_GAP)
+                    puff.turn = (math.random() - 0.5) * 0.7
+                    puff.start = (0.52 + math.random() * 0.14) * ring
+                    puff.drift = (0.12 + math.random() * 0.22) * ring
+                    puff.small = (0.32 + math.random() * 0.14) * ring
+                    puff.grown = (0.62 + math.random() * 0.28) * ring
+                    puff.spin = (math.random() - 0.5) * 1.2
+                    puff.peak = 0.3 + math.random() * 0.3
+                else
+                    puff.age, puff.life = -math.random(), 0 -- en attente
+                end
+            end
+            if puff.age < 0 or puff.life == 0 then
+                puff.texture:SetAlpha(0)
+            else
+                local along = puff.age / puff.life
+                local angle = puff.angle + puff.turn * puff.age
+                local radius = puff.start + puff.drift * along
+                local wide = (puff.small + (puff.grown - puff.small) * along) * k
+                puff.texture:SetSize(wide, wide)
+                puff.texture:ClearAllPoints()
+                puff.texture:SetPoint("CENTER", frame, "TOPLEFT", (def.x + math.cos(angle) * radius) * k,
+                    -(def.y - math.sin(angle) * radius - 0.1 * ring * along) * k)
+                puff.texture:SetRotation(puff.spin * puff.age)
+                puff.texture:SetAlpha(puff.peak * level * math.sin(math.pi * along))
+            end
+        end
+        if def.dim and shroud.dim ~= level then -- le portrait s'assombrit, un peu bleuté
+            shroud.dim = level
+            local shade = 1 - def.dim * level
+            art.portrait:SetVertexColor(shade, shade, math.min(1, shade + 0.12 * level))
+        end
+    end
+    if fx.chains then
+        local chains = spec.chains
+        local cell = chains.cell * k
+        local sway, ripple, curl = math.rad(chains.sway), math.rad(chains.ripple), math.rad(chains.curl)
+        if moved and fx.smoke then
+            local box = spec.limbBox
+            fx.smoke:ClearAllPoints()
+            fx.smoke:SetPoint("TOPLEFT", frame, "TOPLEFT", box.left * k, -box.top * k)
+            fx.smoke:SetSize(box.width * k, box.height * k)
+        end
+        for index, entry in ipairs(fx.chains) do
+            local chain, phase = entry.spec, (index - 1) * 2.1
+            local joints, count = chain.joints, #entry.segments
+            local swing = sway * math.sin(2 * math.pi * now / chain.sway + phase)
+            local total, x, y = 0, joints[1][1], joints[1][2]
+            for rank, texture in ipairs(entry.segments) do
+                local turn = (chains.grow[rank] or 1) * (swing
+                    + ripple * math.sin(2 * math.pi * now / chain.ripple + phase * 1.7 - chains.lag * (rank - 1)))
+                if rank == count then -- le bout s'enroule et se déroule
+                    turn = turn + curl * math.sin(2 * math.pi * now / (chain.ripple * 1.6) + phase)
+                end
+                total = total + turn
+                local c, s = math.cos(total), math.sin(total)
+                if moved then texture:SetSize(cell, cell) end
+                texture:ClearAllPoints()
+                texture:SetPoint("CENTER", frame, "TOPLEFT", x * k, -y * k)
+                -- L'image tournée de `total` autour de son centre, dans le sens contraire des aiguilles.
+                -- Coins : haut gauche, bas gauche, haut droit, bas droit.
+                local hc, hs = c / 2, s / 2
+                texture:SetTexCoord(0.5 - hc + hs, 0.5 - hs - hc, 0.5 - hc - hs, 0.5 - hs + hc,
+                    0.5 + hc + hs, 0.5 + hs - hc, 0.5 + hc - hs, 0.5 + hs + hc)
+                local after = joints[rank + 1]
+                if after then -- l'articulation suivante, portée par cette pièce
+                    local dx, dy = after[1] - joints[rank][1], after[2] - joints[rank][2]
+                    x, y = x + dx * c + dy * s, y - dx * s + dy * c
+                end
+            end
+        end
+    end
+    if fx.limbs then
+        local box = spec.limbBox
+        local wide = box.width / LIMB_STRIPS
+        for _, entry in ipairs(fx.limbs) do
+            local limb = entry.spec
+            local t = now * 2 * math.pi / limb.period + entry.phase
+            local before -- le décalage au bord gauche de la bande, celui du bord droit de la précédente
+            for edge = 0, LIMB_STRIPS do
+                local x = box.left + edge * wide
+                local along = math.max(0, math.min(1, (limb.base - x) / (limb.base - limb.tip)))
+                local shift = limb.amp * along ^ (limb.curve or 1.4) * math.sin(t - (limb.lag or 0) * along) / box.height
+                if edge > 0 then
+                    local texture = entry.strips[edge]
+                    if moved then
+                        texture:ClearAllPoints()
+                        texture:SetPoint("TOPLEFT", frame, "TOPLEFT", (x - wide) * k, -box.top * k)
+                        texture:SetPoint("BOTTOMRIGHT", frame, "TOPLEFT", x * k, -(box.top + box.height) * k)
+                    end
+                    local u0, u1 = (edge - 1) / LIMB_STRIPS, edge / LIMB_STRIPS
+                    -- Coins : haut gauche, bas gauche, haut droit, bas droit. Un décalage positif descend l'image.
+                    texture:SetTexCoord(u0, -before, u0, 1 - before, u1, -shift, u1, 1 - shift)
+                end
+                before = shift
+            end
+        end
+    end
     if fx.mists then
         local region = spec.mist
         if moved then
@@ -665,6 +890,25 @@ local function Sparkle(parts, elapsed)
     AnimateFx(parts, elapsed)
 end
 
+-- Le cadre entier, ou son corps seul quand ses membres sont animés à part (`on`). Les membres prennent la
+-- teinte du cadre (le rouge du combat).
+local function ShowLimbs(art, on)
+    local fx = art.fx
+    local limbs = on and fx and fx.limbTextures and true or false
+    local image = Art.dir .. art.key .. "\\" .. (limbs and fx.spec.body or "legacy.tga")
+    if art.frameImage ~= image then
+        art.frameImage = image
+        art.frame:SetTexture(image)
+    end
+    if fx and fx.limbTextures then
+        local tint = art.hot and HOT_TINT or NEUTRAL_TINT
+        for _, texture in ipairs(fx.limbTextures) do
+            texture:SetVertexColor(tint[1], tint[2], tint[3])
+            texture:SetShown(limbs)
+        end
+    end
+end
+
 local FitName -- définie plus bas, avec les textes des cadres plats ; LegacyTexts s'en sert
 
 -- Les pièces du cadre du joueur, créées une fois. Elles sont posées sur `owner`, en arrière-plan : le fond
@@ -724,12 +968,38 @@ local function BuildLegacy(parts, owner)
         texture:SetBlendMode("ADD")
         art.motes[index] = { texture = texture, age = -math.random() * 2.5, life = 0 }
     end
+    -- Un cadre à nous sous celui qui porte l'anneau, pour les pièces qui doivent passer dessous dans un
+    -- ordre précis (les tentacules articulés de BuildFx). Créé ici, à l'entrée en jeu, plutôt qu'en combat.
+    local ok, under = pcall(function()
+        local level = owner:GetFrameLevel()
+        if level < 1 then return nil end
+        local made = CreateFrame("Frame", nil, owner)
+        made:SetAllPoints(owner)
+        made:SetFrameLevel(level - 1)
+        return made
+    end)
+    art.under = ok and under or nil
+    -- L'ombre portée du cadre (LJ, 2026-12-30 : « pour donner du relief, un pote designer me propose de
+    -- mettre une ombre portée diffuse ») : la silhouette du cadre en noir, floue, tout au fond et un peu plus
+    -- bas (SHADOW_DROP). Image faite par tasks/barres/outils/ombre_portee.py, pour les thèmes qui la
+    -- demandent (`dropShadow`). Elle ne suit pas les ailes ni les tentacules qui bougent : elle est floue.
+    -- Ordre sur le cadre du dessous : la brume (-8), l'ombre (-7), le halo (-6), la fumée (-5) et les
+    -- pièces des tentacules (-4 à 1).
+    art.shadow = (art.under or owner):CreateTexture(nil, "BACKGROUND", nil, art.under and -7 or -8)
+    art.shadow:SetVertexColor(0, 0, 0) -- l'image est blanche : noire pour l'ombre
+    art.shadow:Hide()
+    -- Le halo, par-dessus l'ombre : la silhouette du cadre, plus large, à la couleur que donne le thème
+    -- (`outerGlow`), en fondu normal. Sur un fond sombre, où une ombre ne se voit pas, c'est lui qui
+    -- détache le cadre.
+    art.glow = (art.under or owner):CreateTexture(nil, "BACKGROUND", nil, art.under and -6 or -8)
+    art.glow:Hide()
     art.driver = CreateFrame("Frame", nil, parts.frame)
     art.driver:Hide()
     ns.OnUpdate(art.driver, "UnitFrames : particules", function(self, elapsed)
         local ok, problem = pcall(Sparkle, parts, elapsed)
         if ok then return end
         self:Hide()
+        pcall(ShowLimbs, parts.art, false) -- les membres ne bougent plus : le cadre entier revient
         Step(parts.label .. " : particules", error, problem)
     end)
     parts.art = art
@@ -769,6 +1039,9 @@ local function PlaceLegacy(parts)
         texture:SetSize(width, height)
     end
     Put(art.frame, slot.x - Dims.ringLeft, slot.y + Dims.ringTop, Dims.width, Dims.height)
+    Put(art.shadow, slot.x - Dims.ringLeft, slot.y + Dims.ringTop - SHADOW_DROP * Dims.width / Legacy.width,
+        Dims.width, Dims.height)
+    Put(art.glow, slot.x - Dims.ringLeft, slot.y + Dims.ringTop, Dims.width, Dims.height)
     Put(art.portrait, slot.x - TUCK, slot.y + TUCK, Dims.ring + 2 * TUCK, Dims.ring + 2 * TUCK)
     Put(art.back, x - TUCK, y + TUCK, Dims.windowWidth + 2 * TUCK, Dims.windowHeight + 2 * TUCK)
     Put(art.band, x - TUCK, y + TUCK, Dims.windowWidth + 2 * TUCK, Dims.name + TUCK)
@@ -824,6 +1097,17 @@ local function DressLegacy(parts)
         art.key = key
         local dir = Art.dir .. key .. "\\"
         art.frame:SetTexture(dir .. "legacy.tga")
+        art.frameImage = dir .. "legacy.tga"
+        local cast = theme ~= nil and theme.dropShadow and true or false
+        if cast then art.shadow:SetTexture(dir .. "legacyshadow.tga") end
+        art.shadow:SetShown(cast)
+        local lit = theme ~= nil and theme.outerGlow and true or false
+        if lit then
+            art.glow:SetTexture(dir .. "legacyglow.tga")
+            art.glow:SetVertexColor(theme.outerGlow[1], theme.outerGlow[2], theme.outerGlow[3])
+        end
+        art.glow:Hide() -- montré plus bas, si le réglage du halo n'est pas à zéro
+        art.lit, art.glowBase = lit, nil
         art.ringMask:SetTexture(dir .. "legacyring.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         art.windowMask:SetTexture(dir .. "legacymask.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         if theme then
@@ -836,11 +1120,25 @@ local function DressLegacy(parts)
         parts.bars[1].fill:SetAlpha(theme and 0 or 1) -- l'aplat de vie laisse la place à l'image peinte
         for _, texture in ipairs({ art.frame, art.portrait, art.back, art.band, art.pastille }) do texture:Show() end
     end
+    local shade = (M.db.shadow or 60) / 100
+    if art.shade ~= shade then
+        art.shade = shade
+        art.shadow:SetAlpha(shade)
+    end
+    local glowing = art.lit and (M.db.halo or 0) > 0 and M.db.halo / 100 or nil
+    if art.glow:IsShown() ~= (glowing ~= nil) then art.glow:SetShown(glowing ~= nil) end
+    if art.glowBase ~= glowing then -- AnimateFx le fait respirer autour de cette valeur
+        art.glowBase = glowing
+        if glowing then art.glow:SetAlpha(glowing) end
+    end
     local hot = parts.hot and true or false
     if art.hot ~= hot then
         art.hot = hot
         local tint = hot and HOT_TINT or NEUTRAL_TINT
         art.frame:SetVertexColor(tint[1], tint[2], tint[3])
+        if art.fx and art.fx.limbTextures then
+            for _, texture in ipairs(art.fx.limbTextures) do texture:SetVertexColor(tint[1], tint[2], tint[3]) end
+        end
     end
     if portraitStale then
         portraitStale = false
@@ -863,6 +1161,10 @@ local function DressLegacy(parts)
         if art.fx then
             art.fx.shown = false
             for _, texture in ipairs(art.fx.all) do texture:Hide() end
+            if art.fx.shroud then -- la fumée s'en va : le portrait retrouve ses couleurs
+                art.fx.shroud.dim, art.fx.shroud.level = nil, 0
+                art.portrait:SetVertexColor(1, 1, 1)
+            end
         end
         art.fxSets = art.fxSets or {}
         if sparkle and theme.fx and art.fxSets[key] == nil then
@@ -876,6 +1178,7 @@ local function DressLegacy(parts)
             art.fx.k = nil
             for _, texture in ipairs(art.fx.all) do texture:Show() end
         end
+        ShowLimbs(art, true) -- le corps seul si ce thème a des membres animés, sinon le cadre entier
     end
 end
 
@@ -1330,8 +1633,29 @@ end
 -- /ljw cadres peints   : cadre du joueur peint au thème de la classe, ou neutre ; mêmes dimensions.
 -- /ljw cadres taille <60-130> : taille du cadre du joueur, en pour cent.
 -- /ljw cadres particules : particules de lumière autour du portrait, ou non.
+-- /ljw cadres fumee : montre six secondes la fumée de camouflage (voleur).
+-- /ljw cadres ombre <0-100> : opacité de l'ombre portée du cadre et des barres.
+-- /ljw cadres halo <0-100> : force du halo lumineux, pour les thèmes qui en ont un.
 function M:Status(arg)
     if arg == "montants" then return self:ToggleStatusText() end
+    local shade = arg:match("^ombre%s*(%d*)$")
+    if shade then -- l'opacité de l'ombre portée, pour le cadre et pour les barres
+        if shade ~= "" then
+            self.db.shadow = math.max(0, math.min(100, tonumber(shade)))
+            Art.SetShadowAlpha(self.db.shadow / 100)
+            self:Refresh()
+        end
+        return ns.Print(("cadres : ombre portée à %d %% d'opacité. /ljw cadres ombre <0-100>"):format(self.db.shadow or 60))
+    end
+    local halo = arg:match("^halo%s*(%d*)$")
+    if halo then -- la force du halo lumineux, pour le cadre et pour les barres
+        if halo ~= "" then
+            self.db.halo = math.max(0, math.min(100, tonumber(halo)))
+            Art.SetGlowAlpha(self.db.halo / 100)
+            self:Refresh()
+        end
+        return ns.Print(("cadres : halo de couleur à %d %% (0 : coupé). /ljw cadres halo <0-100>"):format(self.db.halo or 0))
+    end
     local size = arg:match("^taille%s*(%d*)$")
     if size then
         if size == "" then
@@ -1340,6 +1664,10 @@ function M:Status(arg)
         end
         local scale = self:SetScale(tonumber(size))
         return ns.Print(("cadres : taille du cadre du joueur %d %%."):format(math.floor(scale * 100 + 0.5)))
+    end
+    if arg == "fumee" then -- la fumée du camouflage, six secondes, sans se camoufler
+        self.shroudUntil = GetTime() + 6
+        return ns.Print("cadres : fumée de camouflage montrée six secondes, si le thème de ta classe en a une.")
     end
     if arg == "particules" then
         self.db.particles = not self.db.particles
@@ -1380,6 +1708,12 @@ function M:Status(arg)
             print(("  cadre du joueur : %s (%s). /ljw cadres peints"):format(
                 parts.art.key and ("images « " .. parts.art.key .. " »") or "pas encore habillé",
                 self.db.painted and "peint demandé" or "neutre demandé"))
+            if parts.art.fx and parts.art.fx.shroud then -- ce que le jeu dit du camouflage
+                local ok, hidden = pcall(function() return IsStealthed() end)
+                print(("  fumée de camouflage : %s (IsStealthed : %s ; forme : %s). /ljw cadres fumee pour la voir"):format(
+                    Art.Stealthed() and "camouflé" or "pas camouflé", ok and tostring(hidden) or "absente",
+                    tostring(Art.Form() or "aucune")))
+            end
         end
     end
     print(("  montants : %s (réglage du jeu : %s)"):format(self.db.statusText and "valeur et pour cent" or "laissés au jeu",
@@ -1398,6 +1732,8 @@ local EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
     "UPDATE_SHAPESHIFT_FORM" } -- la forme d'ombre change le thème du cadre ; sinon le battement s'en charge
 
 function M:OnEnable()
+    Art.SetShadowAlpha((self.db.shadow or 60) / 100) -- les barres prennent le même réglage
+    Art.SetGlowAlpha((self.db.halo or 0) / 100)
     for _, event in ipairs(EVENTS) do self:RegisterEvent(event) end
     -- Le portrait du joueur seulement : ces événements tombent pour toutes les unités alentour.
     self:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "player")

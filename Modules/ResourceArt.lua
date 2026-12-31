@@ -38,6 +38,7 @@ local TUCK = 3                       -- fond et remplissage passent de 3 sous le
 local OPENING = 16                   -- hauteur de l'ouverture d'une barre, la même pour toutes les classes
 Art.dir, Art.canvasWidth, Art.canvasHeight, Art.tuck = DIR, CANVAS_W, CANVAS_H, TUCK -- pour Modules/UnitFrames.lua
 local STRIP = 3                      -- hauteur du liseré de la règle des cinq secondes
+local SHADOW_DROP = 3.6              -- de combien l'ombre portée d'une barre tombe sous elle
 local MOTES = 6
 local FLASH_TIME, FLASH_ALPHA = 0.45, 0.6
 local PULSE_LOW, PULSE_HIGH, PULSE_SPEED = 0.08, 0.26, 2.6 -- lueur de barre pleine
@@ -80,7 +81,17 @@ Art.themes = {
         -- et les ailes de gauche ; à droite, le soleil animé de la barre d'incantation sacrée.
         -- Pas de reflet qui traverse le métal : LJ n'en veut pas sur le cadre (« l'effet brillant qui passe le
         -- long du truc j'aime pas »), il a demandé une brume de lumière à la place.
+        -- Les ailes battent (LJ, 2026-12-30 : « et les ailes et les tentacules, on pourrait les faire
+        -- bouger ? ») : elles sont sorties de l'image du cadre (`body` : le cadre sans elles ; `limbs` : une
+        -- vignette par aile, à la place `limbBox`) et le jeu les déforme doucement, de rien contre l'anneau
+        -- (`base`) à `amp` au bout (`tip`), l'une vers le haut quand l'autre va vers le bas. Découpe et
+        -- nombres : tasks/barres/outils/membres.py ; mouvement : AnimateFx (Modules/UnitFrames.lua).
         fx = { breath = 0.08, mist = { x = 40, y = 5, w = 400, h = 246, alpha = 0.5 },
+            body = "legacybody.tga", limbBox = { left = 30, top = 0, width = 128, height = 256 },
+            limbs = {
+                { file = "limb1.tga", base = 146, tip = 81, amp = 4.5, period = 3.4, curve = 1.4, lag = 0.9, phase = 0 },
+                { file = "limb2.tga", base = 146, tip = 81, amp = -4.5, period = 3.4, curve = 1.4, lag = 0.9, phase = 0 },
+            },
             glows = {
                 { x = 368, y = 128, size = 20, rays = true, medal = "holy\\medal.tga", motes = 2, rise = 18 }, -- le soleil du bout de la fenêtre
                 -- Les deux ailes : des étincelles seulement, sans halo ni cœur (`halo`, `core` : leur force).
@@ -122,7 +133,12 @@ Art.themes = {
         -- couleur du thème. Le poison reste sur le cadre.
         aura = { bloom = 0.14, motes = 10 },
         ringMotes = 26, ringColor = { 0.5, 1, 0.22 }, ringDrift = -2.5,
+        -- `shroud` : la fumée du camouflage. Autour du portrait (son centre, son diamètre), deux voiles
+        -- de brume grise qui défilent dans une couronne et des bouffées qui naissent sur l'anneau,
+        -- s'écartent, grossissent et se dissipent ; le portrait s'assombrit (`dim`). Elle vient et s'en va
+        -- en une seconde avec le camouflage. /ljw cadres fumee la montre quelques secondes sans se camoufler.
         fx = { color = { 0.5, 1, 0.22 }, breath = 0.06, mist = { x = 60, y = 30, w = 220, h = 200, alpha = 0.5 },
+            shroud = { x = 184, y = 128, size = 140, color = { 0.66, 0.64, 0.78 }, alpha = 0.6, puffs = 14, dim = 0.45 },
             glows = {
                 { x = 124, y = 84, size = 14, halo = 0.7, core = 0.5, drops = 7, fall = 30, spread = 12 },  -- la dague du haut
                 { x = 125, y = 184, size = 14, halo = 0.7, core = 0.5, drops = 7, fall = 26, spread = 14 }, -- celle du bas
@@ -139,11 +155,42 @@ Art.themes = {
         light = { 1, 0.75, 0.43 }, legacy = true },
 }
 
+-- L'ombre portée et la brume de couleur, pour toutes les classes (LJ, 2026-12-30, après l'essai sur le
+-- prêtre et sa forme d'ombre : « nickel, étends l'ombre et le glow aux autres classes »).
+--   * `dropShadow` : l'ombre portée sous le cadre du joueur et sous la barre de ressource (images de
+--     tasks/barres/outils/ombre_portee.py ; opacité : /ljw cadres ombre) ;
+--   * `fx.mist` : la brume derrière le cadre du joueur, par-dessus l'ombre, étendue, à quatre voiles, à la
+--     couleur de la classe, en fondu normal pour qu'elle garde sa teinte sur fond clair. Elle remplace les
+--     brumes plus pâles que le prêtre, le guerrier et le voleur avaient ; les classes qui n'avaient aucune
+--     lumière de cadre ont maintenant celle-là.
+local function Haze(color)
+    return { x = 14, y = -14, w = 452, h = 284, alpha = 0.8, dense = true, color = color, blend = "BLEND" }
+end
+
+local HAZE = {
+    PRIEST = { 1, 0.8, 0.32 },    -- or
+    WARRIOR = { 1, 0.36, 0.1 },   -- braise
+    PALADIN = { 1, 0.72, 0.25 },  -- or chaud
+    HUNTER = { 0.42, 0.92, 0.3 }, -- vert feuille
+    ROGUE = { 0.5, 1, 0.22 },     -- poison
+    SHAMAN = { 0.25, 0.62, 1 },   -- foudre
+    MAGE = { 0.62, 0.38, 1 },     -- arcanes
+    WARLOCK = { 0.36, 1, 0.2 },   -- gangrène
+    DRUID = { 1, 0.6, 0.18 },     -- ambre
+}
+
+for class, theme in pairs(Art.themes) do
+    theme.dropShadow = true
+    theme.fx = theme.fx or {}
+    theme.fx.mist = Haze(HAZE[class] or theme.light)
+end
+
 -- La forme d'ombre du prêtre (LJ, 2026-12-30 : « on va avoir un petit souci avec le thème du prêtre, c'est
 -- que des fois je mets la forme d'ombre »). Le thème a une déclinaison par forme : mêmes pièces, mêmes
 -- mesures, mêmes effets, autres couleurs. Les images de « priestshadow » sont celles du prêtre recolorées
 -- par tasks/barres/outils/ombre.py (métal violet sombre, plumes de corbeau, l'ombre qui coule), et le
--- soleil du bout de la fenêtre y devient une éclipse : son cœur reste sombre (`core`).
+-- soleil du bout de la fenêtre y devient un soleil violet (d'abord une éclipse, un disque noir cerclé de
+-- clair, illisible à cette taille ; LJ : « laisse-le et fill plutôt par un truc brillant violet comme le soleil »).
 -- La forme : GetShapeshiftFormID() rend 28 en forme d'ombre et rien hors de forme, sur ce client (relevé
 -- dans l'addon ShadowpriestExecute installé chez LJ, essai en jeu du 2026-11-11 ; la barre de postures du
 -- prêtre y est vide, on ne peut donc pas passer par elle). Non constaté par nous.
@@ -157,9 +204,38 @@ do
     -- tentacules du Vide ») : obsidienne, argent terni, runes violettes, tentacules à gauche à la place des
     -- ailes. Monté par tasks/barres/outils/anneau_ombre.py sur la plaque recolorée, au gabarit commun ; ce
     -- script donne aussi la place des trois tentacules, où luisent des foyers d'où montent des étincelles.
-    shadow.fx = { breath = 0.08, mist = priest.fx.mist,
+    -- Les tentacules bougent, chacun le long de sa propre courbe. Un premier jet les faisait onduler en bloc,
+    -- par la déformation des ailes ; LJ : « suis pas fan, sur les tentacules le mouvement est pas naturel ».
+    -- Courbés et enroulés, un décalage en hauteur les cisaille au lieu de les plier. Ils sont donc découpés
+    -- en pièces rigides articulées (`chains`, tasks/barres/outils/tentacules.py, qui donne ces nombres et
+    -- l'aperçu animé que LJ a validé : « branche-le ») : `joints`, les articulations de la base au bout, en
+    -- unités du gabarit ; `sway` et `ripple`, les périodes du balancement et de l'onde de chaque tentacule,
+    -- en secondes. Pour tous : `cell`, le côté d'une pièce ; `grow`, la part de mouvement de chaque
+    -- articulation (la racine, où les trois se chevauchent, ne bouge pas) ; `sway`, `ripple`, `curl`, les
+    -- angles en degrés ; `lag`, le retard de l'onde d'une articulation à la suivante. La fumée reste fixe.
+    -- L'aura d'ombre renforcée (LJ, 2026-12-30 : « et au-dessus on peut augmenter l'aura glowy shadow ? »,
+    -- puis « glowy shadow violet, pas blanc » et « je parlais de mettre ça au-dessus de l'ombre portée, une
+    -- brume ombre comme on avait déjà mis ») : la brume du cadre, par-dessus l'ombre portée, plus étendue,
+    -- plus dense (quatre voiles) et d'un violet franc, en fondu normal pour ne pas blanchir sur fond
+    -- clair. Le halo (`outerGlow`), que j'avais ajouté à la place,
+    -- reste disponible mais coupé (/ljw cadres halo).
+    -- Violet franc, en fondu normal : un premier halo, à la couleur claire du thème et en addition,
+    -- blanchissait (LJ : « non mais glowy shadow violet, pas blanc »).
+    shadow.outerGlow = { 0.5, 0.14, 0.92 }
+    shadow.fx = { breath = 0.08, mist = Haze({ 0.56, 0.2, 1 }),
+        body = "legacybody.tga", limbBox = priest.fx.limbBox,
+        chains = { cell = 64, grow = { 0, 0.6, 1, 1, 1, 1 }, sway = 1.6, ripple = 2.8, curl = 5, lag = 0.95,
+            smoke = "tentsmoke.tga",
+            list = {
+                { file = "seg1", sway = 4.6, ripple = 2.9, joints = {
+                    { 146.0, 114.0 }, { 131.2, 97.9 }, { 124.2, 93.7 }, { 116.4, 91.0 }, { 109.0, 87.4 }, { 104.0, 81.0 } } },
+                { file = "seg2", sway = 5.4, ripple = 3.3, joints = {
+                    { 144.0, 135.0 }, { 122.9, 119.8 }, { 115.7, 116.8 }, { 108.3, 116.7 }, { 102.1, 120.8 }, { 99.3, 127.9 } } },
+                { file = "seg3", sway = 4.0, ripple = 2.6, joints = {
+                    { 150.0, 159.0 }, { 129.4, 155.9 }, { 121.0, 158.6 }, { 115.0, 165.2 }, { 112.8, 173.9 }, { 116.4, 181.9 } } },
+            } },
         glows = {
-            { x = 368, y = 128, size = 20, rays = true, medal = "priestshadow\\medal.tga", core = 0.2, motes = 2, rise = 18 }, -- l'éclipse
+            { x = 368, y = 128, size = 20, rays = true, medal = "priestshadow\\medal.tga", motes = 2, rise = 18 }, -- le soleil violet
             { x = 123, y = 104, size = 10, motes = 3, rise = 22, core = 0.5 },                           -- tentacule du haut
             { x = 109, y = 127, size = 10, motes = 3, rise = 22, core = 0.5 },                           -- celui du milieu
             { x = 123, y = 166, size = 10, motes = 3, rise = 22, core = 0.5 },                           -- celui du bas
@@ -182,6 +258,20 @@ function Art.Form()
         if ok and not (issecretvalue and issecretvalue(id)) then lastForm = id or false end
     end
     return lastForm
+end
+
+-- Le personnage est-il camouflé ? (LJ, 2026-12-30 : « pour le rogue, tu peux faire un effet fumée autour
+-- du portrait quand il est invisible ? ».) Deux sources, l'une ou l'autre suffit : IsStealthed(), et la
+-- forme 30, celle du camouflage dans les données du jeu. Aucune des deux n'est constatée sur ce client, et
+-- aucun addon installé chez LJ ne s'en sert ; /ljw cadres dit ce qu'elles rendent.
+local STEALTH_FORM = 30
+
+function Art.Stealthed()
+    if type(IsStealthed) == "function" then
+        local ok, hidden = pcall(IsStealthed)
+        if ok and not (issecretvalue and issecretvalue(hidden)) and hidden then return true end
+    end
+    return Art.Form() == STEALTH_FORM
 end
 
 function Art.Active(theme)
@@ -247,6 +337,27 @@ Art.legacy = {
     pastille = 19, pastilleOut = 25,         -- la pastille du niveau : son côté, son écart au centre de l'anneau
     neutral = "neutral",                     -- le cadre des classes sans thème, à notre style
 }
+
+-- L'opacité des ombres portées (LJ, après l'ombre « moyenne » : « tu peux réduire l'opacité de l'ombre ? »).
+-- Le réglage est celui du cadre du joueur (/ljw cadres ombre <0-100>, Modules/UnitFrames.lua), qui le
+-- passe ici pour les barres ; sans ce module, elles gardent cette valeur.
+Art.shadowAlpha = 0.6 -- la valeur que LJ a gardée en jeu (« j'ai mis l'ombre à 60 %, c'est parfait »)
+local shadows = {}
+-- Le halo : la même silhouette, plus large, à la couleur que donne le thème (`outerGlow`), par-dessus
+-- l'ombre (LJ : « et au-dessus on peut augmenter l'aura glowy shadow ? »). Sa force se règle comme l'ombre
+-- (/ljw cadres halo <0-100>).
+Art.glowAlpha = 0 -- coupé par défaut : LJ voulait la brume, pas ce halo
+local glows = {}
+
+function Art.SetGlowAlpha(alpha)
+    Art.glowAlpha = alpha
+    for _, texture in ipairs(glows) do texture:SetAlpha(alpha) end
+end
+
+function Art.SetShadowAlpha(alpha)
+    Art.shadowAlpha = alpha
+    for _, texture in ipairs(shadows) do texture:SetAlpha(alpha) end
+end
 
 -- Pose la région sur l'ouverture de la barre, en débordant de `tuck`. L'ouverture est le haut de la
 -- section, sur OPENING de haut : la section de l'énergie est plus haute qu'elle (les points de combo sont
@@ -385,6 +496,26 @@ local function Build(art, section, theme, bar, under)
     art:SetFrameLevel(bar:GetFrameLevel() + 1)
     paint.art = art
 
+    -- L'ombre portée de la barre, pour les thèmes qui la demandent (`dropShadow`) : sa silhouette en noir,
+    -- floue, tout au fond et un peu plus bas (tasks/barres/outils/ombre_portee.py).
+    if theme.dropShadow then
+        local shadow = art:CreateTexture(nil, "BACKGROUND", nil, -8)
+        shadow:SetAlpha(Art.shadowAlpha)
+        shadows[#shadows + 1] = shadow
+        shadow:SetVertexColor(0, 0, 0) -- l'image est blanche : noire pour l'ombre
+        shadow:SetTexture(dir .. "shadow.tga")
+        shadow:SetPoint("TOPLEFT", art, "TOPLEFT", 0, -SHADOW_DROP)
+        shadow:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", 0, -SHADOW_DROP)
+    end
+    if theme.outerGlow then
+        local glow = art:CreateTexture(nil, "BACKGROUND", nil, -7)
+        glow:SetTexture(dir .. "barglow.tga")
+        local tint = theme.outerGlow -- une couleur posée, pas une lumière ajoutée : elle reste violette
+        glow:SetVertexColor(tint[1], tint[2], tint[3])
+        glow:SetAlpha(Art.glowAlpha)
+        glow:SetAllPoints(art)
+        glows[#glows + 1] = glow
+    end
     local back = art:CreateTexture(nil, "BACKGROUND")
     back:SetTexture(dir .. "back.tga")
     Cover(back, section, TUCK)

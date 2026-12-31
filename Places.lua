@@ -17,6 +17,7 @@ ns.Places = Places
 
 local CYAN, NEUTRAL, PANEL = Style.GOOD, Style.NEUTRAL, Style.PANEL
 local GREY, GOLD = { 0.56, 0.6, 0.63 }, { 1, 0.82, 0.29 }
+local ACCENT = Style.ACCENT -- la couleur d'accent des suivis : l'or avec les cadres peints, sinon le cyan
 
 -- Zone et faction -----------------------------------------------------------------------------
 
@@ -200,7 +201,11 @@ end
 -- du point (x, y) compté du centre de l'écran, comme les autres cadres déplaçables.
 -- Ligne : { mark = texte de la pastille ("20", "3", "+" ...), text, sub, dim, gold, click, tip }.
 
+-- Avec les cadres peints (Style.Dress, cadre « tracker » : acier bleui et or, choix de LJ du 2026-12-30),
+-- le titre, le compteur et la croix montent dans la barre de titre, qui dépasse de TRACKER_RISE au-dessus
+-- du cadre ; le reste garde sa place.
 local TRACKER_WIDTH, TRACKER_PAD = 270, 10
+local TRACKER_RISE = 16
 local MAX_ROWS = 9
 local MARK = 16
 
@@ -225,7 +230,7 @@ local function TrackerRow(tracker)
     row.edges = {}
     for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
         { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
-        local edge = Style.Fill(row.box, "BORDER", CYAN[1], CYAN[2], CYAN[3], 0.5)
+        local edge = Style.Fill(row.box, "BORDER", ACCENT[1], ACCENT[2], ACCENT[3], 0.5)
         edge:SetPoint(side[1])
         edge:SetPoint(side[2])
         if side[3] then edge:SetHeight(1) else edge:SetWidth(1) end
@@ -268,6 +273,8 @@ function Places.NewTracker(onClose, onMoved)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
+    local chrome = Style.Dress(frame, "tracker", TRACKER_RISE)
+    local rise = chrome and TRACKER_RISE or 0 -- la position enregistrée est celle du haut visible
     local function StartDrag()
         frame:StartMoving()
     end
@@ -277,36 +284,47 @@ function Places.NewTracker(onClose, onMoved)
         local centerX, centerY = UIParent:GetCenter()
         local top = frame:GetTop()
         if onMoved and left and top and centerX then
-            onMoved(math.floor(left - centerX + 0.5), math.floor(top - centerY + 0.5))
+            onMoved(math.floor(left - centerX + 0.5), math.floor(top + rise - centerY + 0.5))
         end
     end
     frame:SetScript("OnDragStart", StartDrag)
     frame:SetScript("OnDragStop", StopDrag)
-    Style.Fill(frame, "BACKGROUND", PANEL[1], PANEL[2], PANEL[3], 0.82):SetAllPoints()
-    local accent = Style.Fill(frame, "BORDER", CYAN[1], CYAN[2], CYAN[3], 1)
-    accent:SetPoint("TOPLEFT")
-    accent:SetPoint("TOPRIGHT")
-    accent:SetHeight(2)
-    local tracker = setmetatable({ frame = frame, rows = {}, segments = {}, startDrag = StartDrag, stopDrag = StopDrag }, Tracker)
-
-    local close = CreateFrame("Button", nil, frame)
-    close:SetSize(16, 16)
-    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -5)
-    local cross = Style.Label(close, true, 13, "CENTER")
-    cross:SetAllPoints()
-    cross:SetText("×")
-    cross:SetTextColor(GREY[1], GREY[2], GREY[3])
-    close:SetScript("OnClick", function()
+    local tracker = setmetatable({ frame = frame, rows = {}, segments = {}, startDrag = StartDrag, stopDrag = StopDrag,
+        rise = rise, painted = chrome ~= nil }, Tracker)
+    local function Close()
         frame:Hide()
         if onClose then onClose() end
-    end)
-    tracker.count = Style.Label(frame, true, 14, "RIGHT")
-    tracker.count:SetPoint("TOPRIGHT", close, "TOPLEFT", -6, 0)
-    tracker.count:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
-    tracker.title = Style.Label(frame, false, 10)
-    tracker.title:SetPoint("TOPLEFT", frame, "TOPLEFT", TRACKER_PAD, -9)
-    tracker.title:SetWidth(TRACKER_WIDTH - 2 * TRACKER_PAD - 70)
-    tracker.title:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+    end
+    if chrome then
+        local close = Style.Close(chrome, Close)
+        tracker.count = Style.Label(chrome, true, 12, "RIGHT")
+        tracker.count:SetPoint("RIGHT", close, "LEFT", -5, 0)
+        tracker.title = Style.Label(chrome, true, 12)
+        tracker.title:SetPoint("LEFT", chrome, "TOPLEFT", chrome.titleX, chrome.titleY)
+        tracker.title:SetWidth(TRACKER_WIDTH - 136)
+        tracker.title:SetTextColor(Style.GOLD[1], Style.GOLD[2], Style.GOLD[3])
+    else
+        Style.Fill(frame, "BACKGROUND", PANEL[1], PANEL[2], PANEL[3], 0.82):SetAllPoints()
+        local accent = Style.Fill(frame, "BORDER", ACCENT[1], ACCENT[2], ACCENT[3], 1)
+        accent:SetPoint("TOPLEFT")
+        accent:SetPoint("TOPRIGHT")
+        accent:SetHeight(2)
+        local close = CreateFrame("Button", nil, frame)
+        close:SetSize(16, 16)
+        close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -5)
+        local cross = Style.Label(close, true, 13, "CENTER")
+        cross:SetAllPoints()
+        cross:SetText("×")
+        cross:SetTextColor(GREY[1], GREY[2], GREY[3])
+        close:SetScript("OnClick", Close)
+        tracker.count = Style.Label(frame, true, 14, "RIGHT")
+        tracker.count:SetPoint("TOPRIGHT", close, "TOPLEFT", -6, 0)
+        tracker.title = Style.Label(frame, false, 10)
+        tracker.title:SetPoint("TOPLEFT", frame, "TOPLEFT", TRACKER_PAD, -9)
+        tracker.title:SetWidth(TRACKER_WIDTH - 2 * TRACKER_PAD - 70)
+        tracker.title:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+    end
+    tracker.count:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     tracker.bar = CreateFrame("Frame", nil, frame)
     tracker.bar:SetPoint("TOPLEFT", frame, "TOPLEFT", TRACKER_PAD, -28)
     tracker.bar:SetSize(TRACKER_WIDTH - 2 * TRACKER_PAD, 3)
@@ -319,7 +337,7 @@ end
 
 function Tracker:Place(x, y)
     self.frame:ClearAllPoints()
-    self.frame:SetPoint("TOP", UIParent, "CENTER", x, y)
+    self.frame:SetPoint("TOP", UIParent, "CENTER", x, y - self.rise)
 end
 
 function Tracker:Hide()
@@ -347,7 +365,7 @@ local function DrawSegments(self, total, filled)
                 segment:SetPoint("LEFT", self.bar, "LEFT", (index - 1) * (width + gap), 0)
                 segment:SetSize(width, 3)
                 if index <= filled then
-                    segment:SetColorTexture(CYAN[1], CYAN[2], CYAN[3], 1)
+                    segment:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
                 else
                     segment:SetColorTexture(1, 1, 1, 0.16)
                 end
@@ -358,7 +376,8 @@ end
 
 -- Remplit et montre le suivi.
 function Tracker:Show(title, count, total, filled, note, rows)
-    self.title:SetText(Style.Spaced(title))
+    -- Dans la barre de titre : en clair, avec sa majuscule ; sinon en petites lettres espacées.
+    self.title:SetText(self.painted and title:gsub("^%l", string.upper) or Style.Spaced(title))
     self.count:SetText(count)
     DrawSegments(self, math.max(1, total), filled)
     self.note:SetText(note or "")
@@ -379,7 +398,7 @@ function Tracker:Show(title, count, total, filled, note, rows)
                 end
                 row.data = data
                 row.mark:SetText(data.mark or "")
-                local markColor = data.dim and GREY or CYAN
+                local markColor = data.dim and GREY or ACCENT
                 row.mark:SetTextColor(markColor[1], markColor[2], markColor[3])
                 for _, edge in ipairs(row.edges) do edge:SetColorTexture(markColor[1], markColor[2], markColor[3], 0.5) end
                 row.text:SetText(data.text or "")

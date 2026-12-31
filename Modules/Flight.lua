@@ -14,7 +14,18 @@
 --     que le trajet a été fait une fois, sa durée réelle, gardée dans les réglages ;
 --   * atterrir plus tôt : TaxiRequestEarlyLanding(), le trajet affiché s'arrête alors au prochain arrêt.
 -- S'y ajoute la durée du vol dans l'infobulle des destinations, chez le maître de vol.
-local _, ns = ...
+--
+-- Fenêtre peinte (2026-12-30), avec la nouvelle direction artistique de l'addon. LJ : « propose un revamp
+-- pour la fenêtre de vol maintenant. Un cadre cette fois, pas ce layout-là » ; entre trois maquettes il a
+-- pris le cadre de bois et laiton à rose des vents ailée (« A ! »). L'affichage y est remis en page :
+--
+--     Forgefer                          2:04     la destination, le temps restant
+--     ●━━━━━●━◆──────○──────────○──────○         le trajet : un point par arrêt, placé selon sa durée
+--     prochain arrêt · Thelsamar · 0:42  [atterrir]
+--
+-- L'image vient du générateur de Figma, mise à l'écran par tasks/barres/outils/cadre.py (les nombres de
+-- PANE en sortent). Si la fenêtre échoue, ou sur /ljw vol peinte, la face d'avant revient.
+local ADDON, ns = ...
 
 local Style = ns.Style
 
@@ -23,6 +34,8 @@ local M = ns:NewModule("Flight", {
     landButton = true, -- bouton « atterrir » sous le minuteur
     mapTime = true,    -- durée du vol dans l'infobulle des destinations
     times = {},        -- durées apprises, en secondes à la vitesse de base : ["départ|arrivée"] = durée
+    painted = true,    -- la fenêtre peinte, ou la face d'avant
+    zoom = 1,          -- taille de la fenêtre peinte (1 = telle que sortie du script)
 })
 
 local WIDTH, BAR_HEIGHT, GAP = 260, 3, 3
@@ -41,6 +54,16 @@ local BOARD_WAIT, POLL_EVERY, END_HOLD = 10, 0.5, 1
 local KEY_JOIN = "|"
 local TEXT_NEXT, TEXT_LAST, TEXT_FLYING = "prochain arrêt · %s · %s", "dernière étape", "en vol"
 local TEXT_LAND, TEXT_MAP = "atterrir", "Durée du vol"
+-- La fenêtre peinte, en unités d'écran. `left`, `top` : l'ouverture dans la toile du cadre ; `crest` : ce
+-- que le cadre dépasse au-dessus de l'ouverture (la rose des vents). Ces nombres sortent de cadre.py.
+local ART = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\windows\\flight\\"
+local DISC = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\crafts\\disc.tga" -- un rond blanc
+local PANE = { canvasW = 512, canvasH = 256, left = 130.9, top = 97.7, width = 250, height = 81.5, crest = 35.2,
+    pad = 12, drop = 4.5,              -- marge intérieure ; de combien l'ombre portée tombe sous le cadre
+    dest = 14, time = 28, small = 9.5, -- tailles de la destination, du temps restant, du prochain arrêt
+    route = 0.58, dot = 8, mark = 11 } -- hauteur du trajet dans l'ouverture ; un arrêt ; le repère du vol
+local GOLD, PALE, DARK = { 1, 0.84, 0.47 }, { 0.89, 0.86, 0.8 }, { 0.063, 0.07, 0.1 }
+local TEXT_FLYING_PANE = "En vol"
 local SAMPLE = { sample = true, elapsed = 66, known = 190, points = {
     { name = "Austrivage", at = 0 }, { name = "Refuge de l'Ornière", at = 50 },
     { name = "Port de Menethil", at = 95 }, { name = "Thelsamar", at = 150 }, { name = "Forgefer", at = 190 } } }
@@ -164,17 +187,17 @@ end
 
 local Retarget -- défini plus bas
 
-function M:BuildButton(view)
-    local r, g, b = unpack(Style.GOOD)
-    local button = CreateFrame("Button", nil, view)
+-- Le bouton « atterrir », à cette couleur ; l'appelant le pose.
+function M:BuildButton(parent, color, size)
+    local r, g, b = unpack(color)
+    local button = CreateFrame("Button", nil, parent)
     button:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
-    button:SetPoint("TOP", view, "BOTTOM", 0, -BUTTON_GAP)
     local panel = Style.PANEL
     Style.Fill(button, "BACKGROUND", panel[1], panel[2], panel[3], 0.75):SetAllPoints()
     Edge(button, r, g, b, 0.45)
     local glow = Style.Fill(button, "HIGHLIGHT", r, g, b, 0.14)
     glow:SetAllPoints()
-    local text = Style.Label(button, false, 12, "CENTER")
+    local text = Style.Label(button, false, size, "CENTER")
     text:SetPoint("CENTER", 0, 0)
     text:SetTextColor(r, g, b)
     text:SetText(TEXT_LAND)
@@ -198,17 +221,162 @@ function M:Build()
     view:SetSize(WIDTH, HEIGHT)
     view:SetFrameStrata("HIGH")
     view:Hide()
-    local face = Style.Face(view, view, SIZES)
+    -- La face d'avant, sur son propre cadre : elle se cache quand la fenêtre peinte prend sa place.
+    local flat = CreateFrame("Frame", nil, view)
+    flat:SetAllPoints(view)
+    local face = Style.Face(flat, flat, SIZES)
     face.rule:Hide() -- les segments prennent la place du trait
-    local bar = CreateFrame("Frame", nil, view)
+    local bar = CreateFrame("Frame", nil, flat)
     bar:SetSize(WIDTH, BAR_HEIGHT)
     bar:SetPoint("CENTER", face.rule, "CENTER", 0, 0)
     ns.OnUpdate(view, "Flight : image", function()
         if flight then M:Render() end
     end)
-    self.view, self.face, self.bar, self.tracks, self.fills = view, face, bar, {}, {}
-    self.button = self:BuildButton(view)
+    self.view, self.flat, self.face, self.bar, self.tracks, self.fills = view, flat, face, bar, {}, {}
+    self.button = self:BuildButton(flat, Style.GOOD, 12)
+    self.button:SetPoint("TOP", view, "BOTTOM", 0, -BUTTON_GAP)
+    self:Dress()
     self:Place()
+end
+
+-- La fenêtre peinte : le cadre, son ombre, le fond de l'ouverture, puis les textes, le trajet et le bouton.
+function M:BuildPane()
+    local frame = CreateFrame("Frame", nil, self.view)
+    frame:SetSize(PANE.width, PANE.height)
+    frame:SetScale(self.db.zoom or 1)
+    frame:SetPoint("TOP", self.view, "TOP", 0, -PANE.crest) -- l'ancre reste le haut de l'ensemble
+    frame:Hide()
+    local function Layer(sublevel)
+        return frame:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+    end
+    local shadow = Layer(-8)
+    shadow:SetTexture(ART .. "shadow.tga")
+    shadow:SetVertexColor(0, 0, 0) -- l'image est blanche
+    shadow:SetSize(PANE.canvasW, PANE.canvasH)
+    shadow:SetPoint("TOPLEFT", frame, "TOPLEFT", -PANE.left, PANE.top - PANE.drop)
+    local back = Layer(-7)
+    back:SetColorTexture(DARK[1], DARK[2], DARK[3], 0.94)
+    back:SetPoint("TOPLEFT", frame, "TOPLEFT", -3, 3)
+    back:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 3, -3)
+    local art = Layer(-3)
+    art:SetTexture(ART .. "frame.tga")
+    art:SetSize(PANE.canvasW, PANE.canvasH)
+    art:SetPoint("TOPLEFT", frame, "TOPLEFT", -PANE.left, PANE.top)
+    local over = CreateFrame("Frame", nil, frame)
+    over:SetAllPoints(frame)
+    over:SetFrameLevel(frame:GetFrameLevel() + 2)
+    local dest = Style.Label(over, true, PANE.dest, "LEFT")
+    dest:SetPoint("TOPLEFT", over, "TOPLEFT", PANE.pad, -11)
+    dest:SetWidth(PANE.width - 2 * PANE.pad - 84)
+    dest:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    local time = Style.Label(over, true, PANE.time, "RIGHT")
+    time:SetPoint("TOPRIGHT", over, "TOPRIGHT", -PANE.pad, -7)
+    time:SetTextColor(1, 1, 1)
+    local upcoming = Style.Label(over, false, PANE.small, "LEFT")
+    upcoming:SetPoint("BOTTOMLEFT", over, "BOTTOMLEFT", PANE.pad, 9)
+    upcoming:SetWidth(PANE.width - 2 * PANE.pad - 70)
+    upcoming:SetTextColor(PALE[1], PALE[2], PALE[3])
+    -- Le trajet : un trait, sa part déjà volée, un point par arrêt (créés à la demande), le repère du vol.
+    local wide = PANE.width - 2 * PANE.pad - 4
+    local route = CreateFrame("Frame", nil, over)
+    route:SetSize(wide, PANE.mark)
+    route:SetPoint("LEFT", frame, "TOPLEFT", PANE.pad + 2, -PANE.height * PANE.route)
+    local track = route:CreateTexture(nil, "BACKGROUND")
+    track:SetColorTexture(1, 1, 1, 0.22)
+    track:SetPoint("LEFT", route, "LEFT", 0, 0)
+    track:SetSize(wide, 2)
+    local fill = route:CreateTexture(nil, "BORDER")
+    fill:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+    fill:SetPoint("LEFT", route, "LEFT", 0, 0)
+    fill:SetHeight(3)
+    fill:Hide()
+    local rim = route:CreateTexture(nil, "OVERLAY", nil, 1)
+    rim:SetTexture(DISC)
+    rim:SetVertexColor(0, 0, 0)
+    rim:SetSize(PANE.mark + 3, PANE.mark + 3)
+    local mark = route:CreateTexture(nil, "OVERLAY", nil, 2)
+    mark:SetTexture(DISC)
+    mark:SetSize(PANE.mark, PANE.mark)
+    mark:SetPoint("CENTER", rim, "CENTER", 0, 0)
+    local button = self:BuildButton(over, GOLD, 10)
+    button:SetSize(62, 16)
+    button:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT", -PANE.pad, 6)
+    self.pane = { frame = frame, shadow = shadow, dest = dest, time = time, upcoming = upcoming, route = route,
+        wide = wide, fill = fill, rim = rim, mark = mark, dots = {}, stops = 0, button = button }
+end
+
+-- Choisit l'affichage : la fenêtre peinte, ou la face d'avant (réglage, ou échec de la fenêtre).
+function M:Dress()
+    local painted = self.db.painted and not self.paneFailed
+    if painted and not self.pane then
+        local ok, problem = pcall(self.BuildPane, self)
+        if not ok then self.paneFailed, self.lastError, painted = true, tostring(problem), false end
+    end
+    self.painted = painted and true or false
+    self.flat:SetShown(not self.painted)
+    if self.pane then
+        self.pane.frame:SetShown(self.painted)
+        -- L'opacité commune des ombres portées (/ljw cadres ombre).
+        self.pane.shadow:SetAlpha(ns.ResourceArt and ns.ResourceArt.shadowAlpha or 0.6)
+    end
+    self.laidOut = nil -- le trajet est à redisposer dans l'autre affichage
+end
+
+-- Le trajet dans la fenêtre peinte : un point au départ, un par arrêt et un à l'arrivée, chacun à sa place
+-- dans la durée ; sans durée connue, seulement le départ et l'arrivée.
+function M:LayoutPane(legs, known, to)
+    local pane = self.pane
+    local stops = { 0 }
+    if known then
+        for _, leg in ipairs(legs) do stops[#stops + 1] = math.min(1, leg.to / known) end
+    else
+        stops[2] = 1
+    end
+    for index = 1, math.max(#stops, #pane.dots) do
+        local dot, at = pane.dots[index], stops[index]
+        if at and not dot then
+            dot = { ring = pane.route:CreateTexture(nil, "ARTWORK", nil, 1), core = pane.route:CreateTexture(nil, "ARTWORK", nil, 2) }
+            dot.ring:SetTexture(DISC)
+            dot.ring:SetSize(PANE.dot, PANE.dot)
+            dot.core:SetTexture(DISC)
+            dot.core:SetSize(PANE.dot - 3, PANE.dot - 3)
+            dot.core:SetPoint("CENTER", dot.ring, "CENTER", 0, 0)
+            pane.dots[index] = dot
+        end
+        if dot then
+            dot.ring:SetShown(at ~= nil)
+            dot.core:SetShown(at ~= nil)
+            if at then
+                dot.at, dot.passed = at, nil
+                dot.ring:ClearAllPoints()
+                dot.ring:SetPoint("CENTER", pane.route, "LEFT", pane.wide * at, 0)
+            end
+        end
+    end
+    pane.stops = #stops
+    pane.dest:SetText(to or TEXT_FLYING_PANE)
+end
+
+-- Le trajet à `elapsed` secondes : la part volée, le repère, les arrêts déjà passés.
+function M:DrawPane(elapsed, known)
+    local pane = self.pane
+    local share = known and math.max(0, math.min(1, elapsed / known)) or 0
+    pane.fill:SetShown(share > 0)
+    if share > 0 then pane.fill:SetWidth(pane.wide * share) end
+    pane.rim:SetShown(known ~= nil)
+    pane.mark:SetShown(known ~= nil)
+    pane.rim:ClearAllPoints()
+    pane.rim:SetPoint("CENTER", pane.route, "LEFT", pane.wide * share, 0)
+    for index = 1, pane.stops do
+        local dot = pane.dots[index]
+        local passed = known ~= nil and share >= dot.at - 0.0005
+        if dot.passed ~= passed then
+            dot.passed = passed
+            local rim, heart = passed and GOLD or PALE, passed and GOLD or DARK
+            dot.ring:SetVertexColor(rim[1], rim[2], rim[3])
+            dot.core:SetVertexColor(heart[1], heart[2], heart[3])
+        end
+    end
 end
 
 function M:Place()
@@ -239,6 +407,10 @@ function M:Layout(shown)
     -- Trajet aux arrêts inconnus : le bouton reste proposé, sauf sur un vol que l'on sait direct.
     self.landAlways = not placed and count ~= 2
 
+    local to = Short(count >= 2 and points[count].name or shown.to)
+    self.shownTop, self.shownMain = nil, nil
+    if self.painted then return self:LayoutPane(legs, known, to) end
+
     local color = known and Style.GOOD or Style.NEUTRAL
     Style.Paint(self.face, color)
     local usable = WIDTH - (#legs - 1) * GAP
@@ -268,9 +440,7 @@ function M:Layout(shown)
         end
     end
 
-    local to = Short(count >= 2 and points[count].name or shown.to)
     self.face.label:SetText(Style.Spaced((to or TEXT_FLYING):lower()))
-    self.shownTop, self.shownMain = nil, nil
 end
 
 -- Le trajet `shown`, `elapsed` secondes après le décollage.
@@ -285,30 +455,36 @@ function M:Draw(shown, elapsed)
             break
         end
     end
+    local painted, pane = self.painted, self.pane
     local top = ""
     if #legs > 1 then
-        top = nextLeg and TEXT_NEXT:format(nextLeg.name:lower(), Clock(nextLeg.to - elapsed)) or TEXT_LAST
+        top = nextLeg and TEXT_NEXT:format(painted and nextLeg.name or nextLeg.name:lower(), Clock(nextLeg.to - elapsed))
+            or TEXT_LAST
     end
     if top ~= self.shownTop then
         self.shownTop = top
-        self.face.top:SetText(top)
+        if painted then pane.upcoming:SetText(top) else self.face.top:SetText(top) end
     end
     local main = known and Clock(known - elapsed) or Clock(elapsed, true)
     if main ~= self.shownMain then
         self.shownMain = main
-        self.face.main:SetText(main)
+        if painted then pane.time:SetText(main) else self.face.main:SetText(main) end
     end
 
-    for index, leg in ipairs(legs) do
-        local length = leg.to - leg.from
-        local share = 0
-        if known then share = length > 0 and math.max(0, math.min(1, (elapsed - leg.from) / length)) or (elapsed >= leg.to and 1 or 0) end
-        local fill = self.fills[index]
-        fill:SetShown(share > 0)
-        if share > 0 then fill:SetWidth(leg.width * share) end
+    if painted then
+        self:DrawPane(elapsed, known)
+    else
+        for index, leg in ipairs(legs) do
+            local length = leg.to - leg.from
+            local share = 0
+            if known then share = length > 0 and math.max(0, math.min(1, (elapsed - leg.from) / length)) or (elapsed >= leg.to and 1 or 0) end
+            local fill = self.fills[index]
+            fill:SetShown(share > 0)
+            if share > 0 then fill:SetWidth(leg.width * share) end
+        end
     end
 
-    local button = self.button
+    local button = painted and pane.button or self.button
     local wanted = self.db.landButton and (self.landAlways or nextLeg ~= nil)
     if button:IsShown() ~= wanted then button:SetShown(wanted) end
     if wanted then
@@ -498,6 +674,8 @@ end
 -- /ljw vol test   : joue un vol d'essai de trente secondes, sans voler.
 -- /ljw vol bouton : montre ou non le bouton « atterrir ».
 -- /ljw vol carte  : montre ou non la durée du vol dans l'infobulle des destinations.
+-- /ljw vol peinte : la fenêtre peinte, ou la face d'avant.
+-- /ljw vol taille <60-160> : taille de la fenêtre peinte, en pour cent.
 -- /ljw vol        : l'état du minuteur, pour comprendre ce qui s'est passé au dernier vol.
 function M:Command(arg)
     if arg == "test" then
@@ -506,6 +684,22 @@ function M:Command(arg)
         flight = { test = true, start = GetTime(), known = TEST.known, points = TEST.points }
         if not self.view then self:Build() end
         return self:Render()
+    elseif arg == "peinte" then
+        self.db.painted = not self.db.painted
+        self.paneFailed = nil
+        if self.view then
+            self:Dress()
+            if not flight and self.unlocked then self:Draw(SAMPLE, SAMPLE.elapsed) end
+        end
+        return ns.Print("vol : " .. (self.db.painted and "fenêtre peinte." or "face d'avant, sans fenêtre."))
+    elseif arg:match("^taille") then
+        local size = tonumber(arg:match("^taille%s*(%d+)$"))
+        if size then
+            self.db.zoom = math.max(60, math.min(160, size)) / 100
+            if self.pane then self.pane.frame:SetScale(self.db.zoom) end
+        end
+        return ns.Print(("vol : fenêtre peinte à %d %%. /ljw vol taille <60-160>"):format(
+            math.floor((self.db.zoom or 1) * 100 + 0.5)))
     elseif arg == "bouton" then
         self.db.landButton = not self.db.landButton
         return ns.Print("vol : le bouton « atterrir » est " .. (self.db.landButton and "affiché." or "caché."))
@@ -514,7 +708,9 @@ function M:Command(arg)
         return ns.Print("vol : la durée dans l'infobulle des destinations est "
             .. (self.db.mapTime and "affichée." or "cachée."))
     end
-    ns.Print("minuteur de vol (/ljw vol test | bouton | carte)")
+    ns.Print("minuteur de vol (/ljw vol test | bouton | carte | peinte | taille <60-160>)")
+    print("  affichage : " .. (not self.db.painted and "face d'avant (choisie)"
+        or (self.paneFailed and "face d'avant, la fenêtre peinte a échoué : " .. tostring(self.lastError) or "fenêtre peinte")))
     print(("  écoute des départs : %s ; atterrissage anticipé : %s"):format(self.takeHooked and "en place" or "PAS en place",
         self.landHooked and "en place" or "PAS en place"))
     print(("  carte de vol : petite carte %s, grande carte %s"):format(self.taxiHooked and "en place" or "absente",

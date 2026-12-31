@@ -23,6 +23,7 @@ local M = ns:NewModule("Training", {
 })
 
 local CYAN, NEUTRAL, PANEL = Style.GOOD, Style.NEUTRAL, Style.PANEL
+local ACCENT = Style.ACCENT -- dans la fenêtre : l'or avec les cadres peints, sinon le cyan
 local GREY, GOLD, RED, GREEN = { 0.56, 0.6, 0.63 }, { 1, 0.82, 0.29 }, { 1, 0.44, 0.44 }, { 0.3, 0.95, 0.45 }
 local LEVEL, SPELL, COST = 1, 2, 3 -- rangs dans une entrée des données
 local SOON = 2                     -- « bientôt » : dans les deux niveaux
@@ -357,13 +358,13 @@ function M:BuildWindow()
         text:SetTextColor(color[1], color[2], color[3])
         return text
     end
-    self.kicker = Text(false, 10, CYAN)
+    self.kicker = Text(false, 10, ACCENT)
     self.kicker:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -58)
-    self.cost = Text(true, 22, CYAN)
+    self.cost = Text(true, 22, ACCENT)
     self.cost:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -72)
     self.note = Text(false, 12, GREY)
     self.note:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -102)
-    local right = Text(false, 10, CYAN, "RIGHT")
+    local right = Text(false, 10, ACCENT, "RIGHT")
     right:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -58)
     right:SetText(Style.Spaced("reste jusqu'au " .. MAX_LEVEL))
     self.rest = Text(true, 15, NEUTRAL, "RIGHT")
@@ -429,7 +430,7 @@ function M:BuildWindow()
     bar:SetPoint("TOPRIGHT", window, "TOPRIGHT", -6, -LIST_TOP)
     bar:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -6, PAD)
     Style.Fill(bar, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
-    local thumb = Style.Fill(bar, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 1)
+    local thumb = Style.Fill(bar, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     thumb:SetSize(4, 40)
     bar:SetThumbTexture(thumb)
     bar:SetMinMaxValues(0, 0)
@@ -458,7 +459,7 @@ function M:DrawList()
             row.icon:SetShown(item.entry ~= nil)
             if item.header then
                 row.name:SetText(Style.Spaced(item.header))
-                row.name:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
+                row.name:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
                 row.sub:SetText(item.note or "")
                 row.price:SetText("")
             elseif item.level then

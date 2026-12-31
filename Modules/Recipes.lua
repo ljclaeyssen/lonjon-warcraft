@@ -33,7 +33,9 @@ local M = ns:NewModule("Recipes", {
 local CYAN, NEUTRAL, PANEL, ROSE = Style.GOOD, Style.NEUTRAL, Style.PANEL, Style.BAD
 local GREY, GREEN = { 0.56, 0.6, 0.63 }, { 0.31, 0.77, 0.42 }
 local GOLD, ORANGE, VIOLET = { 0.9, 0.76, 0.3 }, { 0.89, 0.6, 0.29 }, { 0.79, 0.63, 1 }
+local ACCENT = Style.ACCENT -- dans le panneau : l'or avec les cadres peints, sinon le cyan
 local WIDTH, PAD = 390, 10
+local TABS_ROOM = 50                              -- place laissée aux onglets de métier, avec le cadre peint
 local ROWS, LINE = 13, 20                          -- lignes visibles de la liste, hauteur d'une ligne
 local LIST_TOP = 30                                -- du haut du panneau à la liste
 local RANK_HEIGHT = 38                             -- place de la ligne du rang suivant, au-dessus de la liste
@@ -405,20 +407,25 @@ end
 function M:BuildPanel(parent)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetSize(WIDTH, LIST_TOP + ROWS * LINE + DETAIL_HEIGHT + PAD)
-    panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 6, 0)
+    -- Avec le cadre peint de la fenêtre de métier, le panneau passe à droite des onglets de métier du jeu
+    -- (une image de 34 dans une tuile de 42, accrochée au bord droit), qu'il coupait au premier jet.
+    local trade = Style.painted and ns.Windows and ns.Windows.trade
+    local skins = ns.modules.skins
+    local inset = (trade and skins and skins.db and skins.db.enabled) and TABS_ROOM or 0
+    panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 6 + inset, 0)
     panel:SetFrameStrata("HIGH")
     panel:EnableMouse(true)
     panel:EnableMouseWheel(true)
     panel:Hide()
     Style.Fill(panel, "BACKGROUND", PANEL[1], PANEL[2], PANEL[3], 0.94):SetAllPoints()
-    local accent = Style.Fill(panel, "BORDER", CYAN[1], CYAN[2], CYAN[3], 1)
+    local accent = Style.Fill(panel, "BORDER", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     accent:SetPoint("TOPLEFT")
     accent:SetPoint("TOPRIGHT")
     accent:SetHeight(2)
 
     panel.title = Style.Label(panel, false, 10)
     panel.title:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -PAD)
-    panel.title:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
+    panel.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     panel.title:SetText(Style.Spaced("recettes à apprendre"))
     panel.count = Style.Label(panel, false, 11, "RIGHT")
     panel.count:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -PAD)
@@ -429,7 +436,7 @@ function M:BuildPanel(parent)
     local rank = CreateFrame("Button", nil, panel)
     rank:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD - 2, -(LIST_TOP - 2))
     rank:SetSize(WIDTH - 2 * PAD + 4, RANK_HEIGHT - 4)
-    rank.hover = Style.Fill(rank, "HIGHLIGHT", CYAN[1], CYAN[2], CYAN[3], 0.12)
+    rank.hover = Style.Fill(rank, "HIGHLIGHT", ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
     rank.hover:SetAllPoints()
     rank.text = Style.Label(rank, false, 11)
     rank.text:SetPoint("TOPLEFT", rank, "TOPLEFT", 2, -1)
@@ -454,7 +461,7 @@ function M:BuildPanel(parent)
         local row = CreateFrame("Button", nil, panel)
         row:SetPoint("TOPLEFT", body, "TOPLEFT", PAD - 4, -((index - 1) * LINE))
         row:SetSize(WIDTH - 2 * PAD + 4, LINE)
-        row.back = Style.Fill(row, "BACKGROUND", CYAN[1], CYAN[2], CYAN[3], 0.12)
+        row.back = Style.Fill(row, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
         row.back:SetAllPoints()
         Style.Fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
         row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -487,7 +494,7 @@ function M:BuildPanel(parent)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         panel.rows[index] = row
     end
-    panel.thumb = Style.Fill(panel, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 0.6)
+    panel.thumb = Style.Fill(panel, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 0.6)
     panel.thumb:SetWidth(2)
     panel:SetScript("OnMouseWheel", function(_, delta)
         M.offset = (M.offset or 0) - delta * 3
@@ -510,7 +517,7 @@ function M:BuildPanel(parent)
     for index = 1, DETAIL_LINES do
         local line = CreateFrame("Button", nil, panel)
         line:SetWidth(WIDTH - 2 * PAD)
-        line.hover = Style.Fill(line, "HIGHLIGHT", CYAN[1], CYAN[2], CYAN[3], 0.12)
+        line.hover = Style.Fill(line, "HIGHLIGHT", ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
         line.hover:SetAllPoints()
         line.text = Style.Label(line, false, 12)
         line.text:SetPoint("TOPLEFT", line, "TOPLEFT", 2, -1)
@@ -566,7 +573,7 @@ function M:RenderDetail(state)
             local clickable = entry.npc and entry.npc[NPC_MAP] and entry.npc[NPC_MAP] > 0
             line.npc = clickable and entry.npc or nil
             line.text:SetText(entry.text)
-            local color = clickable and CYAN or (entry.npc and NEUTRAL or GREY)
+            local color = clickable and ACCENT or (entry.npc and NEUTRAL or GREY)
             if not entry.npc and index > 1 and not entry.text:find(" :$") then color = NEUTRAL end
             line.text:SetTextColor(color[1], color[2], color[3])
             local height = math.max(16, (line.text:GetStringHeight() or 14) + 3)
@@ -599,7 +606,7 @@ function M:RenderRank(state)
         local placed = npc and npc[NPC_MAP] and npc[NPC_MAP] > 0
         strip.npc = placed and npc or nil
         strip.where:SetText(npc and NpcText(npc, suffix) or "Aucun PNJ relevé pour ta faction.")
-        color = placed and CYAN or GREY
+        color = placed and ACCENT or GREY
         strip.where:SetTextColor(color[1], color[2], color[3])
         strip.hover:SetShown(placed and true or false)
         strip:EnableMouse(placed and true or false)
@@ -631,7 +638,7 @@ function M:Render()
             row.group = item.group.key
             row.head:SetText(Style.Spaced(item.group.title) .. ("  %d  %s"):format(item.count,
                 self.db.open[item.group.key] and "–" or "+"))
-            row.head:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
+            row.head:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
             row.head:Show()
             row.icon:Hide()
             row.name:SetText("")

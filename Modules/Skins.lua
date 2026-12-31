@@ -13,14 +13,15 @@
 -- traits sont ajoutés derrière, et les textes passent en Oxanium. Chaque étape est sous pcall et
 -- notée : si une pièce a changé de nom, le reste s'applique quand même et /ljw skins dit laquelle.
 -- Un rhabillage ne se défait pas à chaud : après /ljw skins off, il faut un /reload.
-local _, ns = ...
+local ADDON, ns = ...
 
 local Style, Market = ns.Style, ns.Market
 local Fill = Style.Fill
 
 local M = ns:NewModule("Skins", {})
 
-local CYAN, NEUTRAL, PANEL = Style.GOOD, Style.NEUTRAL, Style.PANEL
+-- L'accent : l'or avec les cadres peints, le cyan d'avant sans eux (Style.ACCENT).
+local ACCENT, NEUTRAL, PANEL = Style.ACCENT, Style.NEUTRAL, Style.PANEL
 local GREY = { 0.56, 0.6, 0.63 }
 local GREEN, RED = { 0.3, 0.95, 0.45 }, { 1, 0.33, 0.33 }
 local GREY_CODE = "|cff8f9aa1"
@@ -69,6 +70,239 @@ local function Plain(text)
     return (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
 end
 
+-- Fenêtre de métier : le cadre peint ----------------------------------------------------------
+-- Nouvelle direction artistique (2026-12-30). Choix de LJ, un à un avant de générer : un seul cadre pour
+-- tous les métiers, « mais j'aimerais sur les grands contours un clin d'œil à chaque métier (même la joa
+-- et la calligraphie, même s'ils sont pas encore sur Forever) » ; les clins d'œil répartis comme sur le
+-- schéma (quatre par côté, six en bas) ; la matière : un établi d'artisan (bois sombre, fer forgé,
+-- laiton). Vu en jeu le jour même (capture de LJ) : le côté droit est celui des onglets de métier du jeu,
+-- qui recouvraient les quatre cartouches posés là, dont celui du métier ouvert. Ils sont donc répartis sur
+-- le côté gauche (cinq) et le bas (neuf), plus gros et moins assombris qu'au premier jet. Le cadre vient de Style.Dress (« trade », découpé par tasks/barres/outils/fenetre_commune.py) ;
+-- comme il s'étire avec la fenêtre, les clins d'œil sont des pièces à part, quatorze cartouches
+-- (Textures/windows/trade/nods.tga, tasks/barres/outils/cartouches.py) que l'on répartit le long des
+-- bords. Celui du métier ouvert s'allume, et l'icône du métier vient dans l'anneau du coin.
+
+local WINDOW_ART = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\windows\\"
+local DISC = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\crafts\\disc.tga"
+-- Les lignes de compétence, dans l'ordre de la planche de cartouches : alchimie, forge, enchantement,
+-- ingénierie, travail du cuir, couture, joaillerie ; calligraphie, herboristerie, minage, dépeçage,
+-- cuisine, secourisme, pêche.
+local NODS = { 171, 164, 333, 202, 165, 197, 755, 773, 182, 186, 393, 185, 129, 356 }
+local NOD_COLUMNS, NOD_CELL, NOD_SHEET_W, NOD_SHEET_H = 7, 64, 512, 128
+-- La barre de titre peinte descend jusque-là sous le haut de la fenêtre. 23 au premier jet : sur la
+-- capture de LJ le titre du jeu tombait 4 unités sous le milieu de la barre (« le label et la croix
+-- qui louchent »). C'est la barre qui descend : on ne déplace pas le titre du jeu.
+local TRADE_UNDER = 27
+local CROSS_DROP = 2     -- la croix, sous le centre du bouton du jeu : 5 sans le cadre peint
+local NOD, NOD_LIT = 34, 44 -- taille d'un cartouche, et de celui du métier ouvert
+local NOD_DIM = 0.85     -- les autres sont assombris d'autant
+local NOD_LEFT = 5       -- cartouches sur le côté gauche ; les autres en bas
+local NOD_FIRST, NOD_LAST = 50, 70 -- à gauche : du bas de la barre au premier, du dernier au bas de la fenêtre
+local NOD_INSET = 70     -- en bas : du coin de la fenêtre au premier et au dernier
+
+-- Répartit les cartouches autour de la fenêtre : le côté gauche de haut en bas, puis le bas de gauche
+-- à droite. Rien à droite : c'est la place des onglets de métier du jeu. Appelé quand le cadre change
+-- de taille.
+local function PlaceNods(chrome, chromeWidth, chromeHeight)
+    if issecretvalue and (issecretvalue(chromeWidth) or issecretvalue(chromeHeight)) then return end
+    if chromeWidth < 100 or chromeHeight < 100 then return end -- pas encore mis en page
+    local kind, frame = chrome.kind, chrome.window
+    local width = chromeWidth - kind.left - kind.right
+    local height = chromeHeight - chrome.rise - kind.bottom
+    local side = kind.edgeRight[1] - kind.into -- l'épaisseur du bord de bois
+    local first, last = TRADE_UNDER + NOD_FIRST, height - NOD_LAST
+    local below = #chrome.nods - NOD_LEFT
+    for index, nod in ipairs(chrome.nods) do
+        local x, y
+        if index <= NOD_LEFT then
+            x, y = -side / 2, first + (index - 1) * (last - first) / (NOD_LEFT - 1)
+        else
+            x, y = NOD_INSET + (index - NOD_LEFT - 1) * (width - 2 * NOD_INSET) / (below - 1), height + kind.bottom / 2
+        end
+        nod:ClearAllPoints()
+        nod:SetPoint("CENTER", frame, "TOPLEFT", x, -y)
+    end
+end
+
+-- Les onglets de métier du jeu, accrochés au bord droit de la fenêtre.
+local TAB_KEYS = { "ProfessionsOverviewTab", "Professions1Tab", "Professions2Tab", "Professions3Tab",
+    "Professions4Tab", "Professions5Tab", "Professions6Tab", "Professions7Tab" }
+local TAB_TILE = 4   -- débord de la tuile sombre d'un onglet autour de son image (voir SkinTab)
+local TAB_ROOM = 5   -- jour laissé entre les onglets et le bois, en haut et en bas
+local CAP = 3        -- hauteur de la ferrure qui ferme un bout de bois coupé
+local IRON, BRASS = { 0.17, 0.17, 0.18 }, { 0.78, 0.62, 0.3 }
+
+local function Readable(value)
+    return value ~= nil and not (issecretvalue and issecretvalue(value))
+end
+
+-- Perce le bord droit du cadre peint devant les onglets (LJ, sur sa capture où ils chevauchaient le
+-- bois : « tu peux pas percer le cadre là où il y a les onglets ? »). Le bord droit devient deux
+-- tronçons, au-dessus et au-dessous des onglets montrés, chacun fermé par une petite ferrure. Si la
+-- place des onglets ne peut pas être lue, le bord reste d'un seul tenant.
+local function PierceForTabs(frame)
+    local chrome = M.chrome
+    if not (chrome and chrome.edges) then return end
+    local kind, upper, corners = chrome.kind, chrome.edges.right, chrome.corners
+    if not chrome.lower then
+        local lower = chrome:CreateTexture(nil, "ARTWORK", nil, 1)
+        lower:SetTexture(chrome.dir .. "right.tga")
+        lower:SetWidth(kind.edgeRight[1])
+        lower:SetTexCoord(0, kind.edgeRight[2], 0, 1)
+        chrome.lower = lower
+        chrome.caps = {}
+        for index = 1, 2 do
+            local cap = chrome:CreateTexture(nil, "ARTWORK", nil, 3)
+            cap:SetColorTexture(IRON[1], IRON[2], IRON[3], 1)
+            local line = chrome:CreateTexture(nil, "ARTWORK", nil, 4)
+            line:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], 1)
+            line:SetHeight(1)
+            chrome.caps[index] = { cap = cap, line = line }
+        end
+    end
+    local lower, caps = chrome.lower, chrome.caps
+    local top, high, low = frame:GetTop(), nil, nil
+    if Readable(top) then
+        for _, key in ipairs(TAB_KEYS) do
+            local tab = frame[key]
+            local icon = tab and tab:IsShown() and tab.Icon
+            if icon then
+                local iconTop, iconBottom = icon:GetTop(), icon:GetBottom()
+                if Readable(iconTop) and Readable(iconBottom) then
+                    high = high and math.max(high, iconTop) or iconTop
+                    low = low and math.min(low, iconBottom) or iconBottom
+                end
+            end
+        end
+    end
+    upper:ClearAllPoints()
+    upper:SetPoint("TOPRIGHT", corners.tr, "BOTTOMRIGHT", 0, chrome.seam)
+    if not high then
+        upper:SetPoint("BOTTOMRIGHT", corners.br, "TOPRIGHT", 0, -chrome.seam)
+        upper:Show()
+        lower:Hide()
+        for _, each in ipairs(caps) do
+            each.cap:Hide()
+            each.line:Hide()
+        end
+        return
+    end
+    -- Du haut de la fenêtre au début du jour, puis à sa fin.
+    local from = top - high - TAB_TILE - TAB_ROOM
+    local to = top - low + TAB_TILE + TAB_ROOM
+    local width = kind.edgeRight[1] - kind.into -- la largeur du bois, sans sa frange
+    -- Le tronçon du haut n'existe que s'il reste du bois entre l'équerre et les onglets.
+    local cornerEnd = corners.tr:GetHeight() - chrome.rise
+    local above = from - cornerEnd > CAP + 2
+    upper:SetShown(above)
+    if above then upper:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", kind.right, -from) end
+    lower:ClearAllPoints()
+    lower:SetPoint("TOPRIGHT", frame, "TOPRIGHT", kind.right, -to)
+    lower:SetPoint("BOTTOMRIGHT", corners.br, "TOPRIGHT", 0, -chrome.seam)
+    lower:Show()
+    -- Les ferrures : sous le tronçon du haut, sur celui du bas.
+    local function Cap(each, shown, y, lineAbove)
+        each.cap:SetShown(shown)
+        each.line:SetShown(shown)
+        if not shown then return end
+        each.cap:ClearAllPoints()
+        each.cap:SetPoint("TOPRIGHT", frame, "TOPRIGHT", kind.right, -y)
+        each.cap:SetSize(width, CAP)
+        each.line:ClearAllPoints()
+        each.line:SetPoint(lineAbove and "BOTTOMLEFT" or "TOPLEFT", each.cap, lineAbove and "TOPLEFT" or "BOTTOMLEFT", 0, 0)
+        each.line:SetPoint(lineAbove and "BOTTOMRIGHT" or "TOPRIGHT", each.cap, lineAbove and "TOPRIGHT" or "BOTTOMRIGHT", 0, 0)
+    end
+    Cap(caps[1], above, from - CAP, false)
+    Cap(caps[2], true, to, true)
+end
+
+-- Le métier ouvert : son rang dans NODS (ou nil), et sa ligne de compétence.
+local function OpenTrade()
+    local ok, info = pcall(function() return C_TradeSkillUI.GetBaseProfessionInfo() end)
+    if not ok or type(info) ~= "table" then return nil, nil end
+    for index, line in ipairs(NODS) do
+        if line == info.professionID or line == info.parentProfessionID then return index, line end
+    end
+    return nil, info.professionID
+end
+
+-- Allume le cartouche du métier ouvert et met son icône dans l'anneau ; sur la vue d'ensemble, aucun.
+local function RefreshChrome(frame)
+    local chrome = M.chrome
+    if not chrome then return end
+    local book = frame.BookPage
+    local lit, line
+    if not (book and book:IsShown()) then lit, line = OpenTrade() end
+    for index, nod in ipairs(chrome.nods) do
+        local on = index == lit
+        local size, shade = on and NOD_LIT or NOD, on and 1 or NOD_DIM
+        nod:SetSize(size, size)
+        nod:SetVertexColor(shade, shade, shade)
+    end
+    chrome.glow:SetShown(lit ~= nil)
+    if lit then
+        chrome.glow:ClearAllPoints()
+        chrome.glow:SetPoint("CENTER", chrome.nods[lit], "CENTER", 0, 0)
+    end
+    if chrome.emblem then
+        local icon
+        if line and C_TradeSkillUI.GetTradeSkillTexture then
+            local ok, texture = pcall(C_TradeSkillUI.GetTradeSkillTexture, line)
+            if ok then icon = texture end
+        end
+        if not icon and line then
+            -- À défaut : l'image que le jeu a mise dans le portrait de la fenêtre, que l'on a rendu transparent.
+            local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait
+            local ok, texture = pcall(function() return portrait:GetTexture() end)
+            if ok then icon = texture end
+        end
+        chrome.emblem:SetShown(icon ~= nil)
+        if icon then chrome.emblem:SetTexture(icon) end
+    end
+end
+
+local function PaintChrome(frame)
+    local kind = ns.Windows and ns.Windows.trade
+    if not kind then return end
+    -- Au niveau de la bordure du jeu, sous son titre et sa croix.
+    local level = frame.NineSlice and frame.NineSlice.GetFrameLevel and frame.NineSlice:GetFrameLevel() or nil
+    local chrome = Style.Dress(frame, "trade", kind.top - TRADE_UNDER, level)
+    if not chrome then return end
+    M.partial = chrome -- pour le cacher si la suite échoue
+    chrome.window = frame
+    if kind.ring then
+        local emblem = chrome:CreateTexture(nil, "BACKGROUND")
+        emblem:SetSize(kind.ring[3] + 2, kind.ring[3] + 2)
+        emblem:SetPoint("CENTER", chrome, "TOPLEFT", kind.ring[1], -kind.ring[2])
+        emblem:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local mask = chrome:CreateMaskTexture()
+        mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(emblem)
+        emblem:AddMaskTexture(mask)
+        emblem:Hide()
+        chrome.emblem = emblem
+    end
+    chrome.glow = chrome:CreateTexture(nil, "ARTWORK", nil, 7)
+    chrome.glow:SetTexture(WINDOW_ART .. "glow.tga")
+    chrome.glow:SetBlendMode("ADD")
+    chrome.glow:SetVertexColor(Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], 0.75)
+    chrome.glow:SetSize(2 * NOD_LIT, 2 * NOD_LIT)
+    chrome.glow:Hide()
+    chrome.nods = {}
+    for index = 1, #NODS do
+        local nod = chrome:CreateTexture(nil, "OVERLAY")
+        nod:SetTexture(WINDOW_ART .. "trade\\nods.tga")
+        local column, row = (index - 1) % NOD_COLUMNS, math.floor((index - 1) / NOD_COLUMNS)
+        nod:SetTexCoord(column * NOD_CELL / NOD_SHEET_W, (column + 1) * NOD_CELL / NOD_SHEET_W,
+            row * NOD_CELL / NOD_SHEET_H, (row + 1) * NOD_CELL / NOD_SHEET_H)
+        nod:SetSize(NOD, NOD)
+        chrome.nods[index] = nod
+    end
+    chrome:SetScript("OnSizeChanged", PlaceNods)
+    PlaceNods(chrome, chrome:GetWidth(), chrome:GetHeight())
+    M.chrome, M.partial = chrome, nil
+end
+
 -- Fenêtre de métier : pièces fixes --------------------------------------------------------
 
 local function SkinChrome(frame)
@@ -76,23 +310,28 @@ local function SkinChrome(frame)
     Hide(frame.Bg)
     Hide(frame.TopTileStreaks)
     Hide(frame.PortraitContainer)
+    local title = frame.TitleContainer and frame.TitleContainer.TitleText
+    if M.chrome then return Font(title, true, 15, Style.GOLD) end
+    if M.partial then M.partial:Hide() end -- un cadre peint resté en plan : l'aspect d'avant prend sa place
     Fill(frame, "BACKGROUND", PANEL[1], PANEL[2], PANEL[3], 0.96):SetAllPoints()
-    local accent = Fill(frame, "BORDER", CYAN[1], CYAN[2], CYAN[3], 1)
+    local accent = Fill(frame, "BORDER", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     accent:SetPoint("TOPLEFT")
     accent:SetPoint("TOPRIGHT")
     accent:SetHeight(2)
-    Font(frame.TitleContainer and frame.TitleContainer.TitleText, true, 16, NEUTRAL)
+    Font(title, true, 16, NEUTRAL)
 end
 
 local function SkinClose(frame)
     local close = frame.CloseButton
     HideTextures(close)
+    local rest = M.chrome and Style.GOLD or NEUTRAL
+    local over = M.chrome and Style.WHITE_TEXT or ACCENT
     local cross = Style.Label(close, true, 18, "CENTER")
-    cross:SetPoint("CENTER", close, "CENTER", -3, -5)
+    cross:SetPoint("CENTER", close, "CENTER", -3, M.chrome and -CROSS_DROP or -5)
     cross:SetText("×")
-    cross:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
-    close:HookScript("OnEnter", function() cross:SetTextColor(CYAN[1], CYAN[2], CYAN[3]) end)
-    close:HookScript("OnLeave", function() cross:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3]) end)
+    cross:SetTextColor(rest[1], rest[2], rest[3])
+    close:HookScript("OnEnter", function() cross:SetTextColor(over[1], over[2], over[3]) end)
+    close:HookScript("OnLeave", function() cross:SetTextColor(rest[1], rest[2], rest[3]) end)
 end
 
 -- Le fond de la page de fabrication n'a pas de nom : on le reconnaît à son image.
@@ -129,7 +368,7 @@ local function SkinList(list)
     local bar = list.ScrollBar
     HideTextures(bar.Track)
     HideTextures(bar.Track.Thumb)
-    Fill(bar.Track.Thumb, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 0.8):SetAllPoints()
+    Fill(bar.Track.Thumb, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 0.8):SetAllPoints()
     Fill(bar.Track, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
     HideTextures(bar.Back)
     HideTextures(bar.Forward)
@@ -166,7 +405,7 @@ local fontSets = {}
 local function FontSet(name, size)
     if fontSets[name] then return fontSets[name] end
     local set = {}
-    for state, color in pairs({ Normal = CYAN, Highlight = NEUTRAL, Disabled = { 0.36, 0.4, 0.43 } }) do
+    for state, color in pairs({ Normal = ACCENT, Highlight = NEUTRAL, Disabled = { 0.36, 0.4, 0.43 } }) do
         local font = CreateFont("LJWSkin" .. name .. state)
         font:SetFont(Style.REGULAR, size, "")
         font:SetTextColor(color[1], color[2], color[3])
@@ -182,8 +421,8 @@ end
 
 local function SkinButton(button)
     HideTextures(button)
-    Border(button, CYAN, 0.9)
-    Fill(button, "HIGHLIGHT", CYAN[1], CYAN[2], CYAN[3], 0.12):SetAllPoints()
+    Border(button, ACCENT, 0.9)
+    Fill(button, "HIGHLIGHT", ACCENT[1], ACCENT[2], ACCENT[3], 0.12):SetAllPoints()
     local fonts = ButtonFonts()
     button:SetNormalFontObject(fonts.Normal)
     button:SetHighlightFontObject(fonts.Highlight)
@@ -208,7 +447,7 @@ local function SkinTab(tab)
     back:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 4)
     back:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 4, -4)
     local selected = tab.SelectedTexture
-    selected:SetColorTexture(CYAN[1], CYAN[2], CYAN[3], 1)
+    selected:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
     selected:ClearAllPoints()
     selected:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
     selected:SetPoint("BOTTOMLEFT", back, "BOTTOMLEFT", 0, 0)
@@ -237,7 +476,7 @@ local function SkinCard(card)
         Border(card, { 1, 1, 1 }, 0.1)
     end
     Font(card.ProfessionName, true, 14, NEUTRAL)
-    Font(card.specialization, false, 12, CYAN)
+    Font(card.specialization, false, 12, ACCENT)
     Font(card.missingHeader, true, 13, GREY)
     Font(card.missingText, false, 12, GREY)
     for _, button in ipairs({ card:GetChildren() }) do
@@ -414,7 +653,7 @@ local function RefreshRows(box)
         if row.Label then
             if not row.ljwSkin then
                 row.ljwSkin = true
-                if row.SelectedOverlay then row.SelectedOverlay:SetColorTexture(CYAN[1], CYAN[2], CYAN[3], 0.18) end
+                if row.SelectedOverlay then row.SelectedOverlay:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.18) end
                 if row.HighlightOverlay then row.HighlightOverlay:SetColorTexture(1, 1, 1, 0.12) end
                 row.ljwChance = Style.Label(row, false, 11, "RIGHT")
                 row.ljwChance:SetPoint("RIGHT", row, "RIGHT", -CHANCE_RIGHT, 0)
@@ -456,7 +695,7 @@ local function RefreshRows(box)
                 local icon = row.CollapseButton and row.CollapseButton.Icon
                 if icon then
                     icon:SetDesaturated(true)
-                    icon:SetVertexColor(CYAN[1], CYAN[2], CYAN[3])
+                    icon:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
                 end
             end
             local fonts = FontSet("Header", 12)
@@ -602,6 +841,8 @@ function M:Refresh()
         Step("largeur de la vue d'ensemble", WidenBook, frame, book)
     end
     if page:IsShown() then Step("largeur", Widen, frame, page) end
+    Step("cartouches et emblème du métier", RefreshChrome, frame)
+    Step("bord percé devant les onglets", PierceForTabs, frame)
     Step("lignes de recettes", RefreshRows, page.RecipeList.ScrollBox)
     local recipeID = SelectedRecipe(page.SchematicForm)
     Step("composants", RefreshSlots, page.SchematicForm, recipeID)
@@ -623,6 +864,7 @@ function M:Apply()
     local frame, page = Page()
     if not page then return end
     self.applied = true
+    Step("cadre peint", PaintChrome, frame)
     Step("cadre et fond", SkinChrome, frame)
     Step("croix de fermeture", SkinClose, frame)
     Step("fond de la page", SkinPage, page)
@@ -631,8 +873,7 @@ function M:Apply()
     Step("bouton Créer", SkinButton, page.CreateButton)
     Step("bouton Tout créer", SkinButton, page.CreateAllButton)
     Step("quantité", SkinQuantity, page.CreateMultipleInputBox)
-    for _, key in ipairs({ "ProfessionsOverviewTab", "Professions1Tab", "Professions2Tab", "Professions3Tab",
-        "Professions4Tab", "Professions5Tab", "Professions6Tab", "Professions7Tab" }) do
+    for _, key in ipairs(TAB_KEYS) do
         if frame[key] then Step("onglet " .. key, SkinTab, frame[key]) end
     end
     Step("déplacement", MakeMovable, frame)

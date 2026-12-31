@@ -36,9 +36,10 @@ local M = ns:NewModule("Cast", {
     hideStock = true, -- cacher la barre d'incantation du jeu
 })
 
-local function Theme(dir, crest, rim, side, speed, light)
-    return { dir = dir, hole = Bar.hole, crest = crest, rim = rim, side = side, width = Bar.width, fillAspect = 8,
-        speed = speed, light = light }
+-- `aspect` : largeur sur hauteur de l'image du remplissage (8 sans autre indication).
+local function Theme(dir, crest, rim, side, speed, light, aspect)
+    return { dir = dir, hole = Bar.hole, crest = crest, rim = rim, side = side, width = Bar.width,
+        fillAspect = aspect or 8, speed = speed, light = light }
 end
 
 -- Les écoles, dans l'ordre où un sort à plusieurs écoles les prend. `bit` : la valeur de l'école pour le jeu.
@@ -59,7 +60,10 @@ local SCHOOLS = {
         -- Un soleil rayonnant à chaque bout, animé par Modules/CastBar.lua.
         radiance = { medal = ns.ResourceArt.dir .. "holy\\medal.tga", size = 30, offset = 9, power = 1.6, bloom = 0.3 } },
     { key = "plain", title = "Neutre", words = { "neutre", "physique" }, flat = { 0.7, 0.78, 0.9 },
-        theme = Theme("plain", 13, 13, 39, 0.07, { 0.86, 0.92, 1 }) },
+        -- Refaite le 2026-12-31 (LJ : « elle est laide ») : acier bleui et filets d'or. Remplissage aux
+        -- couleurs des six écoles, l'une fondue dans l'autre (tasks/barres/outils/arc_en_ciel.py) : une bande
+        -- deux fois plus longue que les autres, d'où l'aspect de 16 et la vitesse réduite d'autant.
+        theme = Theme("plain", 15, 14, 43, 0.04, { 0.86, 0.92, 1 }, 16) },
 }
 local PLAIN = SCHOOLS[#SCHOOLS]
 local MS = 1000
@@ -184,7 +188,7 @@ function M:OnEvent(event, _, _, spellID)
         local gather = ns.modules.gather
         if gather and gather:Takes(name, id) then
             if bar.cast and not bar.cast.test then bar:Finish(false) end
-            return -- une récolte : la barre de récolte la montre, à la même place
+            return -- une récolte : la fenêtre de récolte la montre, à la même place
         end
         local school, read = SchoolOf(id)
         self.seen = { name = Secret(name) and "masqué" or name, id = Secret(id) and "masqué" or id,

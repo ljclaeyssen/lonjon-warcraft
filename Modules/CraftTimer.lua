@@ -18,20 +18,34 @@
 -- « Créer » et une quantité saisie. Faute de pouvoir lire le code du jeu, la cause n'est pas établie. Au clic
 -- sur « Créer », si le jeu ne nous a pas donné de série, la quantité est lue dans la case d'à côté, et la série
 -- démarre à la première incantation de fabrication qui suit.
+--
+-- Fenêtre peinte (2026-12-30). LJ change la direction artistique de l'addon : « on abandonne notre DA et on
+-- repart sur un truc un poil plus WoW quand même, mais on modernise », et commence par ce minuteur : « tu
+-- pourrais nous générer une fenêtre et un affichage pour les crafts ? On ferait un contour par métier ? ».
+-- Entre deux maquettes il a choisi « médaillon et plaque », comme son cadre de joueur, puis « tu peux le
+-- faire pour tous les métiers sur ce schéma » :
+--
+--    (icône)  Rouleau de tisse-mage     0:15     l'icône de l'objet dans l'anneau du métier
+--    (     )  ━━ ━━ ━─ ── ──  3 / 8              un segment par fabrication, puis le compte
+--
+-- La fenêtre elle-même est celle de Modules/Plaque.lua, que la récolte partage. Le métier d'une recette
+-- vient de notre table des recettes, à défaut du métier ouvert. Sans plaque pour le métier, ou si elle
+-- échoue, la face d'avant revient.
 local _, ns = ...
 
 local Style = ns.Style
+local Plaque = ns.Plaque
 
 local M = ns:NewModule("CraftTimer", {
     x = 0, y = -180,    -- du centre de l'écran au milieu du bord haut du cadre
     hideCastBar = true, -- cache la barre d'incantation du jeu pendant une série
+    painted = true,     -- la fenêtre peinte du métier, quand il en a une ; sinon la face d'avant
+    zoom = 1.1,         -- taille de la fenêtre peinte (1 = le gabarit tel quel)
 })
 
 local WIDTH, BAR_HEIGHT = 230, 3
 local SIZES = { top = 13, main = 32, label = 11, rule = WIDTH }
 local HEIGHT = Style.FaceHeight(SIZES)
-local GAP_WIDE, GAP_NARROW, MANY = 3, 1, 24 -- écart entre segments, resserré au-delà de MANY fabrications
-local DIM_ALPHA = 0.16                      -- segments pas encore faits
 local MIN_BATCH = 2
 local GUESS_CAST, FIRST_PAUSE = 3, 0.3      -- durées supposées avant la première mesure
 local STALE, STOP_GRACE, END_HOLD = 5, 1, 1
@@ -39,8 +53,12 @@ local ASK_GRACE = 2                         -- du clic sur « Créer » au débu
 local MS = 1000
 local CASTING_SPELL = 9                     -- rang du numéro de sort dans les retours de UnitCastingInfo
 local EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }
-local SAMPLE = { count = 8, done = 2, part = 0.5, left = 17, name = "Rouleau de tisse-mage" }
-local TEST = { count = 6, cast = 1.5, name = "Fabrication d'essai" }
+local SAMPLE = { count = 8, done = 2, part = 0.5, left = 17, name = "Rouleau de tisse-mage", line = 197 }
+local TEST = { count = 6, cast = 1.5, name = "Fabrication d'essai", line = 197 }
+local SEGMENTS_MAX = 20 -- au-delà, la plaque montre une seule barre continue : les segments seraient trop fins
+-- Les mots de /ljw fabrication test <métier>.
+local TRADES = { alchimie = 171, forge = 164, cuisine = 185, enchantement = 333, ingenierie = 202,
+    secourisme = 129, cuir = 165, minage = 186, couture = 197 }
 
 local job -- la série en cours : { recipeID, name, count, done, cast, pause, castStart, castEnd, lastEnd, start }
 local asked -- quantité lue au clic sur « Créer », en attente de la première incantation : { count, at }
@@ -61,17 +79,43 @@ function M:Build()
     view:SetSize(WIDTH, HEIGHT)
     view:SetFrameStrata("HIGH") -- reste lisible si une fenêtre du jeu passe à cet endroit de l'écran
     view:Hide()
-    local face = Style.Face(view, view, SIZES)
+    -- La face d'avant, sur son propre cadre : elle se cache quand la fenêtre peinte prend sa place.
+    local flat = CreateFrame("Frame", nil, view)
+    flat:SetAllPoints(view)
+    local face = Style.Face(flat, flat, SIZES)
     Style.Paint(face, Style.GOOD)
     face.rule:Hide() -- les segments prennent la place du trait
-    local bar = CreateFrame("Frame", nil, view)
+    local bar = CreateFrame("Frame", nil, flat)
     bar:SetSize(WIDTH, BAR_HEIGHT)
     bar:SetPoint("CENTER", face.rule, "CENTER", 0, 0)
     ns.OnUpdate(view, "CraftTimer : image", function()
         if job then M:Render() end
     end)
-    self.view, self.face, self.bar, self.tracks, self.fills = view, face, bar, {}, {}
+    self.view, self.flat, self.face = view, flat, face
+    self.flatStrip = Plaque.NewStrip(bar, WIDTH, BAR_HEIGHT, Style.GOOD)
+    self.strip, self.texts = self.flatStrip, face
     self:Place()
+end
+
+-- Choisit l'affichage : la fenêtre peinte du métier `line` quand il en a une, sinon la face d'avant.
+function M:Dress(line)
+    local def = self.db.painted and not self.plaqueFailed and Plaque.For(line) or nil
+    if def then
+        local ok, problem = pcall(function()
+            if not self.plaque then self.plaque = Plaque.New(self.view, self.db.zoom) end
+            self.plaque:Dress(def, job and job.icon)
+        end)
+        if not ok then
+            self.plaqueFailed, self.lastError, def = true, tostring(problem), nil
+        end
+    end
+    local painted = def ~= nil
+    self.painted = painted
+    self.flat:SetShown(not painted)
+    if self.plaque then self.plaque:SetShown(painted) end
+    self.strip = painted and self.plaque.strip or self.flatStrip
+    self.texts = painted and self.plaque.texts or self.face
+    self.shownTop, self.shownMain, self.shownName = nil, nil, nil
 end
 
 -- Sur l'écran de jeu, à sa place réglable, comme le minuteur de NaowhForever : LJ ne le veut pas
@@ -102,60 +146,40 @@ local function RestoreCastBars()
     wipe(hiddenBars)
 end
 
--- Dispose `count` segments sur la largeur du cadre.
-function M:Layout(count)
-    if self.laidOut == count then return end
-    self.laidOut = count
-    local gap = count > MANY and GAP_NARROW or GAP_WIDE
-    local width = (WIDTH - (count - 1) * gap) / count
-    local r, g, b = unpack(Style.GOOD)
-    for index = 1, math.max(count, #self.tracks) do
-        local track, fill = self.tracks[index], self.fills[index]
-        if index <= count and not track then
-            track = self.bar:CreateTexture(nil, "BACKGROUND")
-            track:SetColorTexture(1, 1, 1, DIM_ALPHA)
-            fill = self.bar:CreateTexture(nil, "ARTWORK")
-            fill:SetColorTexture(r, g, b, 1)
-            self.tracks[index], self.fills[index] = track, fill
-        end
-        if track then
-            track:SetShown(index <= count)
-            fill:Hide()
-            if index <= count then
-                local x = (index - 1) * (width + gap)
-                track:ClearAllPoints()
-                track:SetPoint("LEFT", self.bar, "LEFT", x, 0)
-                track:SetSize(width, BAR_HEIGHT)
-                fill:ClearAllPoints()
-                fill:SetPoint("LEFT", self.bar, "LEFT", x, 0)
-                fill:SetHeight(BAR_HEIGHT)
-            end
-        end
-    end
-    self.segment = width
-end
-
 -- `done` fabrications finies sur `count`, la suivante faite à `part` (0 à 1), `left` secondes restantes.
 function M:Draw(count, done, part, left, name)
-    self:Layout(count)
+    local strip, texts = self.strip, self.texts
+    -- Sur la plaque, une longue série tient en une seule barre continue.
+    local whole = self.painted and count > SEGMENTS_MAX
+    Plaque.Layout(strip, whole and 1 or count)
     local top, main = math.min(count, done + 1) .. " / " .. count, Clock(left)
     if top ~= self.shownTop then
         self.shownTop = top
-        self.face.top:SetText(top)
+        texts.top:SetText(top)
     end
     if main ~= self.shownMain then
         self.shownMain = main
-        self.face.main:SetText(main)
+        texts.main:SetText(main)
     end
     if name ~= self.shownName then
         self.shownName = name
-        self.face.label:SetText(Style.Spaced((name or ""):lower()))
+        if self.painted then
+            self.plaque:SetName(name)
+        else
+            texts.label:SetText(Style.Spaced((name or ""):lower()))
+        end
     end
-    for index = 1, count do
-        local share = index <= done and 1 or (index == done + 1 and part or 0)
-        local fill = self.fills[index]
-        fill:SetShown(share > 0)
-        if share > 0 then fill:SetWidth(self.segment * share) end
+    if whole then
+        local share = math.min(1, (done + part) / count)
+        strip.fills[1]:SetShown(share > 0)
+        if share > 0 then strip.fills[1]:SetWidth(strip.segment * share) end
+    else
+        for index = 1, count do
+            local share = index <= done and 1 or (index == done + 1 and part or 0)
+            local fill = strip.fills[index]
+            fill:SetShown(share > 0)
+            if share > 0 then fill:SetWidth(strip.segment * share) end
+        end
     end
     self.view:Show()
 end
@@ -196,6 +220,7 @@ function M:Stop()
     end
     if not self.view then return end
     if self.unlocked then
+        self:Dress(SAMPLE.line)
         self:Draw(SAMPLE.count, SAMPLE.done, SAMPLE.part, SAMPLE.left, SAMPLE.name)
     else
         self.view:Hide()
@@ -217,6 +242,7 @@ function M:Begin(new)
     job.start = GetTime()
     job.touched = job.start -- dernier signe de vie de la série
     if not self.view then self:Build() end
+    self:Dress(job.line)
     if not job.test then
         for _, event in ipairs(EVENTS) do self:RegisterUnitEvent(event, "player") end
         self:RegisterEvent("UPDATE_TRADESKILL_CAST_STOPPED")
@@ -226,6 +252,35 @@ function M:Begin(new)
         end)
     end
     self:Render()
+end
+
+-- Le métier d'une recette (sa ligne de compétence) : d'après notre table des recettes, sinon le métier ouvert.
+local lineBySpell
+
+local function LineOf(recipeID)
+    if not lineBySpell then
+        lineBySpell = {}
+        for line, entry in pairs(ns.RecipeData or {}) do
+            for _, recipe in ipairs(entry.recipes or {}) do
+                if recipe.spell then lineBySpell[recipe.spell] = line end
+            end
+        end
+    end
+    if lineBySpell[recipeID] then return lineBySpell[recipeID] end
+    local windows = ns.CraftWindows or {}
+    local ok, info = pcall(function() return C_TradeSkillUI.GetBaseProfessionInfo() end)
+    if ok and type(info) == "table" then
+        if windows[info.professionID] then return info.professionID end
+        if windows[info.parentProfessionID] then return info.parentProfessionID end
+    end
+    return nil
+end
+
+-- L'icône d'une recette : celle que le jeu lui donne, sinon celle de son sort.
+local function IconOf(recipeID, recipe)
+    if type(recipe) == "table" and recipe.icon and not Secret(recipe.icon) then return recipe.icon end
+    local ok, icon = pcall(function() return C_Spell.GetSpellTexture(recipeID) end)
+    return ok and icon or nil
 end
 
 -- Une série de `count` fabrications de `recipeID` démarre. `source` dit qui l'annonce : le jeu, ou le clic
@@ -249,6 +304,7 @@ local function Launch(recipeID, count, source)
     local spell = C_Spell.GetSpellInfo(recipeID)
     local cast = type(spell) == "table" and (spell.castTime or 0) / MS or 0
     M:Begin({ recipeID = recipeID, count = count, done = 0, pause = FIRST_PAUSE,
+        line = LineOf(recipeID), icon = IconOf(recipeID, recipe),
         name = (type(recipe) == "table" and recipe.name) or (type(spell) == "table" and spell.name) or "",
         cast = cast > 0 and cast or GUESS_CAST })
 end
@@ -353,7 +409,10 @@ function M:SetUnlocked(unlocked)
     if not self.view then self:Build() end
     if unlocked then
         self.mover:Open(WIDTH + 40, HEIGHT + 16, self.db.x, self.db.y)
-        if not job then self:Draw(SAMPLE.count, SAMPLE.done, SAMPLE.part, SAMPLE.left, SAMPLE.name) end
+        if not job then
+            self:Dress(SAMPLE.line)
+            self:Draw(SAMPLE.count, SAMPLE.done, SAMPLE.part, SAMPLE.left, SAMPLE.name)
+        end
     else
         self.mover:Close()
         if not job then self.view:Hide() end
@@ -368,19 +427,41 @@ ns.AddFrame({
 
 -- Commandes -----------------------------------------------------------------------------
 
--- /ljw fabrication test  : joue une série d'essai, sans rien fabriquer.
--- /ljw fabrication barre : cache ou non la barre d'incantation du jeu pendant une série.
--- /ljw fabrication       : l'état du minuteur, pour comprendre ce qui s'est passé à la dernière série.
+-- /ljw fabrication test [métier] : joue une série d'essai, sans rien fabriquer (couture par défaut ;
+--                                  alchimie, forge, cuisine, enchantement, ingenierie, secourisme, cuir, minage).
+-- /ljw fabrication barre  : cache ou non la barre d'incantation du jeu pendant une série.
+-- /ljw fabrication peinte : la fenêtre peinte du métier, ou la face d'avant.
+-- /ljw fabrication taille <60-160> : taille de la fenêtre peinte, en pour cent.
+-- /ljw fabrication        : l'état du minuteur, pour comprendre ce qui s'est passé à la dernière série.
 function M:Command(arg)
-    if arg == "test" then
-        return self:Begin({ test = true, count = TEST.count, cast = TEST.cast, name = TEST.name, done = 0 })
+    local trade = arg:match("^test%s*(%a*)$")
+    if trade then
+        return self:Begin({ test = true, count = TEST.count, cast = TEST.cast, name = TEST.name, done = 0,
+            line = TRADES[trade] or TEST.line })
+    elseif arg == "peinte" then
+        self.db.painted = not self.db.painted
+        self.plaqueFailed = nil
+        if self.view and (job or self.unlocked) then self:Dress(job and job.line or SAMPLE.line) end
+        return ns.Print("fabrication : " .. (self.db.painted and "fenêtre peinte au métier." or "face d'avant, sans fenêtre."))
+    elseif arg:match("^taille") then
+        local size = tonumber(arg:match("^taille%s*(%d+)$"))
+        if size then
+            self.db.zoom = math.max(60, math.min(160, size)) / 100
+            if self.plaque then self.plaque:SetScale(self.db.zoom) end
+        end
+        return ns.Print(("fabrication : fenêtre peinte à %d %%. /ljw fabrication taille <60-160>"):format(
+            math.floor((self.db.zoom or 1.1) * 100 + 0.5)))
     elseif arg == "barre" then
         self.db.hideCastBar = not self.db.hideCastBar
         if not self.db.hideCastBar then RestoreCastBars() end
         return ns.Print("fabrication : la barre d'incantation du jeu est "
             .. (self.db.hideCastBar and "cachée pendant une série." or "laissée visible."))
     end
-    ns.Print("minuteur de fabrication (/ljw fabrication test | barre)")
+    ns.Print("minuteur de fabrication (/ljw fabrication test [métier] | barre | peinte | taille <60-160>)")
+    print("  affichage : " .. (not self.db.painted and "face d'avant (choisie)"
+        or (self.plaqueFailed and "face d'avant, la fenêtre peinte a échoué : " .. tostring(self.lastError)
+        or (self.painted and "fenêtre peinte, métier « " .. tostring(self.plaque.def and self.plaque.def.dir) .. " »"
+        or "fenêtre peinte quand le métier en a une"))))
     print("  écoute des fabrications : " .. (self.hooked and "en place" or "PAS en place"))
     print("  dernière fabrication lancée : " .. (self.lastCraft or "aucune vue depuis le chargement"))
     print("  bouton Créer : " .. (self.clickHooked and "écouté" or "pas encore écouté (ouvre un métier)")

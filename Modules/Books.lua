@@ -21,6 +21,7 @@ local M = ns:NewModule("Books", {
 })
 
 local CYAN, NEUTRAL = Style.GOOD, Style.NEUTRAL
+local ACCENT = Style.ACCENT -- dans la fenêtre : l'or avec les cadres peints, sinon le cyan
 local GREY, GOLD, GREEN, RED = { 0.56, 0.6, 0.63 }, { 1, 0.82, 0.29 }, { 0.3, 0.95, 0.45 }, { 1, 0.44, 0.44 }
 local BOOK_ICON, HAND_IN_ICON = "Interface\\Icons\\INV_Misc_Book_11", "Interface\\Icons\\INV_Misc_Book_07"
 local REFRESH_DELAY = 0.2
@@ -358,7 +359,7 @@ function M:BuildWindow()
     bar:SetPoint("TOPRIGHT", window, "TOPRIGHT", -6, -LIST_TOP)
     bar:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -6, PAD)
     Style.Fill(bar, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
-    local thumb = Style.Fill(bar, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 1)
+    local thumb = Style.Fill(bar, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     thumb:SetSize(4, 40)
     bar:SetThumbTexture(thumb)
     bar:SetMinMaxValues(0, 0)
@@ -386,7 +387,7 @@ function M:DrawList()
         if item and item.zone then
             row.tier:SetText("")
             row.name:SetText(Style.Spaced(item.zone:lower()))
-            row.name:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
+            row.name:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
             row.place:SetText("")
             row.state:SetText("")
         elseif item then

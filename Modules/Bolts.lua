@@ -153,7 +153,7 @@ end
 
 function M:NewRow(index, entry)
     local window = self.window
-    local r, g, b = unpack(Style.GOOD)
+    local r, g, b = unpack(Style.ACCENT)
     local row = CreateFrame("Frame", nil, window)
     row.entry = entry
     row:SetHeight(ROW_HEIGHT)
@@ -192,7 +192,7 @@ function M:NewRow(index, entry)
 end
 
 function M:Refresh()
-    local good, bad, neutral = Style.GOOD, Style.BAD, Style.NEUTRAL
+    local good, bad, neutral = Style.ACCENT, Style.BAD, Style.NEUTRAL
     local compared = 0
     for _, row in ipairs(self.rows) do
         local entry, cells = row.entry, row.cells

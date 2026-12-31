@@ -21,6 +21,7 @@ local M = ns:NewModule("Settings", {
 })
 
 local CYAN, NEUTRAL, PANEL, ROSE = Style.GOOD, Style.NEUTRAL, Style.PANEL, Style.BAD
+local ACCENT = Style.ACCENT -- dans la fenêtre : l'or avec les cadres peints, sinon le cyan
 local GREY, WHITE = { 0.56, 0.6, 0.63 }, { 1, 1, 1 }
 local PAD = Style.WINDOW_PAD
 local WIDTH, HEIGHT = 690, 756
@@ -84,9 +85,9 @@ end
 local function TextButton(parent, label, width, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, 20)
-    Edge(button, CYAN, 0.45)
-    Style.Fill(button, "HIGHLIGHT", CYAN[1], CYAN[2], CYAN[3], 0.14):SetAllPoints()
-    local text = Text(button, false, 12, CYAN, "CENTER")
+    Edge(button, ACCENT, 0.45)
+    Style.Fill(button, "HIGHLIGHT", ACCENT[1], ACCENT[2], ACCENT[3], 0.14):SetAllPoints()
+    local text = Text(button, false, 12, ACCENT, "CENTER")
     text:SetPoint("CENTER", 0, 0)
     text:SetText(label)
     button:SetScript("OnClick", onClick)
@@ -97,8 +98,8 @@ end
 local function Box(parent, size)
     local box = CreateFrame("Button", nil, parent)
     box:SetSize(size, size)
-    Edge(box, CYAN, 0.8)
-    box.mark = Style.Fill(box, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 1)
+    Edge(box, ACCENT, 0.8)
+    box.mark = Style.Fill(box, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     box.mark:SetPoint("TOPLEFT", 3, -3)
     box.mark:SetPoint("BOTTOMRIGHT", -3, 3)
     return box
@@ -123,12 +124,12 @@ end
 local function Switch(parent, get, set)
     local switch = CreateFrame("Button", nil, parent)
     switch:SetSize(24, 12)
-    local edges = Edge(switch, CYAN, 0.9)
+    local edges = Edge(switch, ACCENT, 0.9)
     local knob = Style.Fill(switch, "ARTWORK", 1, 1, 1, 1)
     knob:SetSize(9, 6)
     function switch.Refresh()
         local on = get() and true or false
-        local color = on and CYAN or GREY
+        local color = on and ACCENT or GREY
         Tint(edges, color, on and 0.9 or 0.6)
         knob:SetColorTexture(color[1], color[2], color[3], 1)
         knob:ClearAllPoints()
@@ -204,7 +205,7 @@ end
 -- `format(valeur)` : le texte écrit à droite du curseur. La valeur n'est appliquée qu'au relâchement.
 function Pane:Slider(label, low, high, step, get, set, format)
     local row = self:Row(ROW, label)
-    local value = Text(row, true, 13, CYAN, "RIGHT")
+    local value = Text(row, true, 13, ACCENT, "RIGHT")
     value:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     value:SetWidth(VALUE)
     local slider = CreateFrame("Slider", nil, row)
@@ -218,7 +219,7 @@ function Pane:Slider(label, low, high, step, get, set, format)
     local thumb = Style.Fill(slider, "OVERLAY", 1, 1, 1, 1)
     thumb:SetSize(4, 12)
     slider:SetThumbTexture(thumb)
-    local fill = Style.Fill(slider, "ARTWORK", CYAN[1], CYAN[2], CYAN[3], 1)
+    local fill = Style.Fill(slider, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     fill:SetPoint("LEFT", track, "LEFT", 0, 0)
     fill:SetPoint("RIGHT", thumb, "CENTER", 0, 0)
     fill:SetHeight(3)
@@ -437,6 +438,8 @@ local GROUPS = {
         { title = "Absorption", module = "Absorb", text = "Une pile de segments pour l'absorption totale.", build = function(pane)
             pane:Slider("Points par segment", 10, 500, 10, function() return Db("Absorb").segment end,
                 function(points) Run("absorb", "segment " .. points) end, tostring)
+            pane:Check("Trait d'Âme affaiblie le long de la pile", function() return Db("Absorb").soul end,
+                function() Run("absorb", "ame") end)
             pane:Action("Aperçu", "tester", function() Run("absorb", "test") end)
         end },
         { title = "Barre de ressource", module = "Resources", text = "Mana, énergie ou rage selon le personnage, à la même place.", build = function(pane)
@@ -609,7 +612,7 @@ local GROUPS = {
             pane:Check("Cacher la barre d'incantation du jeu", stock, Flip(stock, "incantation", "jeu"))
             pane:Action("Incantation d'essai (école suivante)", "lancer", function() Run("incantation", "test") end)
         end },
-        { title = "Barre de récolte", module = "Gather", text = "Une barre d'incantation peinte, quand tu cueilles, mines ou dépèces.", build = function(pane)
+        { title = "Fenêtre de récolte", module = "Gather", text = "Une fenêtre peinte au métier, le temps de l'incantation, quand tu cueilles, mines ou dépèces.", build = function(pane)
             pane:Note("Elle vient pendant la récolte, avec un habillage par métier, à la place de la barre d'incantation. "
                 .. "La barre du jeu est cachée pendant la récolte.", 2)
             pane:Action("Cueillette d'essai", "lancer", function() Run("cueillette", "test") end)
@@ -687,7 +690,7 @@ end
 function M:Build()
     local window, subtitle = Style.Window("LJWSettingsWindow", "lonjon-warcraft", WIDTH, HEIGHT)
     subtitle:SetText(Style.Spaced("réglages"))
-    subtitle:SetTextColor(CYAN[1], CYAN[2], CYAN[3])
+    subtitle:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
 
     local divider = Style.Fill(window, "ARTWORK", 1, 1, 1, LINE)
     divider:SetPoint("TOPLEFT", window, "TOPLEFT", SIDE + 6, -TOP)
@@ -696,7 +699,7 @@ function M:Build()
 
     local y = TOP
     for _, group in ipairs(GROUPS) do
-        local head = Text(window, false, 10, CYAN)
+        local head = Text(window, false, 10, ACCENT)
         head:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -(y + 8))
         head:SetText(Style.Spaced(group.name))
         y = y + GROUP
@@ -704,7 +707,7 @@ function M:Build()
             local item = CreateFrame("Button", nil, window)
             item:SetPoint("TOPLEFT", window, "TOPLEFT", 6, -y)
             item:SetSize(SIDE - 6, ITEM)
-            item.back = Style.Fill(item, "BACKGROUND", CYAN[1], CYAN[2], CYAN[3], 0.12)
+            item.back = Style.Fill(item, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
             item.back:SetAllPoints()
             item.back:Hide()
             Style.Fill(item, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()

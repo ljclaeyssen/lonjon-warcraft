@@ -176,7 +176,7 @@ end
 
 -- Une case à cocher, à `x` du bord gauche. Rend sa largeur, libellé compris.
 function M:Checkbox(check, x)
-    local r, g, b = unpack(Style.GOOD)
+    local r, g, b = unpack(Style.ACCENT)
     local n1, n2, n3 = unpack(Style.NEUTRAL)
     local button = CreateFrame("Button", nil, self.window)
     button:SetPoint("TOPLEFT", self.window, "TOPLEFT", x, FILTERS_TOP)
@@ -211,7 +211,7 @@ function M:Checkbox(check, x)
 end
 
 function M:BuildWindow()
-    local r, g, b = unpack(Style.GOOD)
+    local r, g, b = unpack(Style.ACCENT)
     local n1, n2, n3 = unpack(Style.NEUTRAL)
     local width = 2 * PAD - COLUMN_GAP
     for _, column in ipairs(COLUMNS) do
@@ -288,7 +288,7 @@ function M:Row(index)
     local row = self.rows[index]
     if row then return row end
     local window = self.window
-    local r, g, b = unpack(Style.GOOD)
+    local r, g, b = unpack(Style.ACCENT)
     row = CreateFrame("Frame", nil, window)
     row:SetHeight(ROW_HEIGHT)
     local top = -(HEADER + (index - 1) * ROW_HEIGHT)
@@ -360,7 +360,7 @@ end
 
 -- Remplit les lignes visibles à partir du décalage courant.
 function M:Draw()
-    local r, g, b = unpack(Style.GOOD)
+    local r, g, b = unpack(Style.ACCENT)
     local n1, n2, n3 = unpack(Style.NEUTRAL)
     local sort = self.db.sort
     for index = 1, VISIBLE do
@@ -412,7 +412,7 @@ function M:Refresh()
     if not self.sortHeads[db.sort] then db.sort = "total" end -- réglage d'une version d'avant, quand il y avait deux colonnes de tri
     table.sort(list, Sorter(db.sort))
     self.list = list
-    local good, neutral = Style.GOOD, Style.NEUTRAL
+    local good, neutral = Style.ACCENT, Style.NEUTRAL
     for key, head in pairs(self.sortHeads) do
         local active = key == db.sort
         local color = active and good or neutral
@@ -430,7 +430,7 @@ function M:Refresh()
     local problem = (#list == 0 and "Aucune commission avec ces cases cochées.")
         or (not Api() and "Auctionator n'est pas chargé : aucun prix.")
         or (priced == 0 and "Aucun prix connu : il faut un scan de l'hôtel des ventes avec Auctionator.")
-    local color = problem and Style.BAD or Style.GOOD
+    local color = problem and Style.BAD or Style.ACCENT
     self.subtitle:SetText(problem or Style.Spaced(SUBTITLE))
     self.subtitle:SetTextColor(color[1], color[2], color[3])
     self:Draw()

@@ -21,6 +21,8 @@ Data\Recipes.lua
 Data\RecipeNames.lua
 Data\Writs.lua
 Data\SpellSchools.lua
+Data\CraftWindows.lua
+Data\Windows.lua
 Alerts.lua
 Modules\StatCells.lua
 Modules\StatDelta.lua
@@ -33,6 +35,7 @@ Modules\Absorb.lua
 Modules\Bolts.lua
 Modules\Costs.lua
 Modules\Skins.lua
+Modules\Plaque.lua
 Modules\CraftTimer.lua
 Modules\ResourceArt.lua
 Modules\Resources.lua
