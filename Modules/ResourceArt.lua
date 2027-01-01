@@ -222,6 +222,22 @@ do
     -- Violet franc, en fondu normal : un premier halo, à la couleur claire du thème et en addition,
     -- blanchissait (LJ : « non mais glowy shadow violet, pas blanc »).
     shadow.outerGlow = { 0.5, 0.14, 0.92 }
+    -- La barre de mana d'ombre, un peu foncée (LJ, 2026-12-31, portrait et barre d'incantation d'ombre finis :
+    -- « la barre de mana est peut-être un petit peu trop claire que les deux autres, faudrait la foncer un tout
+    -- petit peu »). Mesuré sur les images (tasks/barres/outils/vue_ombre.py) : son métal et son remplissage
+    -- étaient à 77 et 75 de clarté sur 255, contre 57 et 37 pour la barre d'incantation ; avec ces teintes ils
+    -- sont à 61 et 57. `shade` ne teinte que la barre (son cadre, son remplissage) : le même remplissage, dans
+    -- la fenêtre du cadre du joueur, garde sa clarté.
+    shadow.shade = { frame = { 0.8, 0.77, 0.84 }, fill = { 0.78, 0.7, 0.84 } }
+    -- Et ses lumières, qui comptaient plus que ses images (LJ, capture de la barre pleine à l'appui : « tu dois
+    -- avoir un effet en plus sur la barre de mana qu'il y a pas dans ta capture, moi je la vois vachement plus
+    -- claire ») : le voile, la lueur de barre pleine et les soleils des bouts sont ajoutés par-dessus, cadre
+    -- compris, dans le lilas clair du thème. En forme d'ombre ils passent à un violet profond, qui blanchit
+    -- moins, et à peu près à moitié de leur force : `aura` (une table à elle, celle du prêtre n'est pas
+    -- touchée ; `full.power` : la force des soleils), `veil` et `pulse` (couleur et battement de la lueur de
+    -- barre pleine).
+    shadow.aura = { bloom = 0.12, motes = 8, color = { 0.52, 0.26, 1 }, full = { offset = 6, size = 33, power = 0.6 } }
+    shadow.veil, shadow.pulse = { 0.5, 0.24, 1 }, { 0.03, 0.12 }
     shadow.fx = { breath = 0.08, mist = Haze({ 0.56, 0.2, 1 }),
         body = "legacybody.tga", limbBox = priest.fx.limbBox,
         chains = { cell = 64, grow = { 0, 0.6, 1, 1, 1, 1 }, sway = 1.6, ripple = 2.8, curl = 5, lag = 0.95,
@@ -533,6 +549,7 @@ local function Build(art, section, theme, bar, under)
         fill:SetTexture(dir .. "fill.tga", "REPEAT", "CLAMP")
         Cover(fill, section, TUCK)
         fill:SetAlpha(source[2])
+        if theme.shade and theme.shade.fill then fill:SetVertexColor(unpack(theme.shade.fill)) end
         fill:AddMaskTexture(HoleMask(clip, art, dir .. "mask.tga"))
         paint.fills[index] = fill
     end
@@ -548,7 +565,8 @@ local function Build(art, section, theme, bar, under)
     local fullClip = Clip(art, section, full, 1, 0)
     fullClip:SetFrameLevel(art:GetFrameLevel() + 3)
     local veil = fullClip:CreateTexture(nil, "ARTWORK")
-    veil:SetColorTexture(light[1], light[2], light[3], 1)
+    local glint = theme.veil or light
+    veil:SetColorTexture(glint[1], glint[2], glint[3], 1)
     veil:SetBlendMode("ADD")
     veil:SetAllPoints(section) -- pas de débord : rien dans le pixel d'avance du cadre à découpe
     veil:SetAlpha(PULSE_LOW)
@@ -594,6 +612,7 @@ local function Build(art, section, theme, bar, under)
     local frame = top:CreateTexture(nil, "ARTWORK")
     frame:SetTexture(dir .. "frame.tga")
     frame:SetAllPoints(art)
+    if theme.shade and theme.shade.frame then frame:SetVertexColor(unpack(theme.shade.frame)) end
     paint.top = top
     if theme.aura then
         local ok, problem = pcall(BuildAura, paint, art, section, theme)
@@ -677,7 +696,9 @@ function Paint:Animate(elapsed, now)
         self.flashAlpha = alpha
         self.flash:SetAlpha(alpha)
     end
-    self.veil:SetAlpha(PULSE_LOW + (PULSE_HIGH - PULSE_LOW) * (0.5 + 0.5 * math.sin(now * PULSE_SPEED)))
+    local low, high = PULSE_LOW, PULSE_HIGH
+    if theme.pulse then low, high = theme.pulse[1], theme.pulse[2] end
+    self.veil:SetAlpha(low + (high - low) * (0.5 + 0.5 * math.sin(now * PULSE_SPEED)))
 
     for _, mote in ipairs(self.motes) do
         mote.age = mote.age + elapsed
@@ -742,17 +763,17 @@ function Paint:Animate(elapsed, now)
         end
     end
     if aura.suns then -- barre pleine : le jeu les découvre, on les fait seulement vivre
-        local size = aura.spec.full.size
+        local size, power = aura.spec.full.size, aura.spec.full.power or 1
         for index, sun in ipairs(aura.suns) do
             sun.far:SetRotation(now * 0.12 + index)
             sun.far:SetSize(size * 2.7, size * 2.7)
-            sun.far:SetAlpha(0.3 + 0.1 * math.sin(now * 1.3 + index))
+            sun.far:SetAlpha(power * (0.3 + 0.1 * math.sin(now * 1.3 + index)))
             sun.near:SetRotation(-now * 0.2)
             sun.near:SetSize(size * 1.9, size * 1.9)
-            sun.near:SetAlpha(0.5 + 0.12 * math.sin(now * 2.1 + index * 2))
+            sun.near:SetAlpha(power * (0.5 + 0.12 * math.sin(now * 2.1 + index * 2)))
             local halo = size * 1.7 * (1 + 0.06 * math.sin(now * 2.6 + index))
             sun.halo:SetSize(halo, halo)
-            sun.halo:SetAlpha(0.6)
+            sun.halo:SetAlpha(power * 0.6)
         end
     end
 end
